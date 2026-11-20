@@ -574,6 +574,12 @@
     overflow-x: auto;
   }
 
+  /* Phase 10: two-word tabs ("Not found") stay on one line and scroll. */
+  .tab-filter__tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   .step-picker__step {
     flex-basis: 30%;
     border-bottom: 1px solid var(--color-border);

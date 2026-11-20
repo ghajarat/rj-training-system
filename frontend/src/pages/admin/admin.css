@@ -136,3 +136,60 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
+
+/* ---------- Assistant log (FR20) ---------- */
+.assistant-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assistant-log.is-loading {
+  opacity: 0.6;
+}
+
+.assistant-log__item {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.assistant-log__item:first-child {
+  padding-top: 0;
+}
+
+.assistant-log__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.assistant-log__question {
+  margin: 10px 0 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.assistant-log__answer {
+  margin: 0;
+  color: var(--color-text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.assistant-log__sources {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-accent-strong);
+  font-size: var(--font-size-sm);
+}
+
+.assistant-log__where {
+  color: var(--color-text-muted);
+}

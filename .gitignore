@@ -7,3 +7,6 @@ backend/spikes/rag/last-eval.json
 
 # Uploaded training materials (FR7) — local disk, never committed
 backend/uploads/
+
+# Phase 10 chatbot eval runs (contain full answers; summary goes in docs/testing)
+backend/eval/results/

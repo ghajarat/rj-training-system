@@ -10,6 +10,7 @@
 // Phase 4b (Trainer + Admin): /materials, /plans, /plans/:id, /trainees
 // Phase 5: /assistant (every role), /admin/sop-library (Admin)
 // Phase 7: /trainer (Trainer Overview), /analytics (Trainer + Admin)
+// Phase 10: /admin/assistant-log (Admin, FR20)
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { useAuth } from './auth/useAuth';
@@ -33,6 +34,7 @@ import MyTrainees from './pages/training/MyTrainees';
 import AIAssistant from './pages/assistant/AIAssistant';
 import SopLibrary from './pages/admin/SopLibrary';
 import SystemHealth from './pages/admin/SystemHealth';
+import AssistantLog from './pages/admin/AssistantLog';
 import Reports from './pages/reports/Reports';
 import Notifications from './pages/notifications/Notifications';
 
@@ -71,6 +73,7 @@ export default function App() {
                 <Route path="/admin/audit-log" element={<AuditLog />} />
                 <Route path="/admin/sop-library" element={<SopLibrary />} />
                 <Route path="/admin/system-health" element={<SystemHealth />} />
+                <Route path="/admin/assistant-log" element={<AssistantLog />} />
               </Route>
 
               <Route element={<ProtectedRoute roles={[TRAINEE, TRAINER, ADMIN]} />}>

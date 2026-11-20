@@ -54,6 +54,7 @@ Versions in use: React 19, Vite 8, react-router-dom 7, axios 1; Express 5 (Commo
 | `services/notificationReminders.js` | Phase 9: `sendDueReminders()` — due within 7 days / overdue, once per plan and due date; runs on server start and every 10 min. Separate file because it reads `PROGRESS_CTE`. |
 | `routes/notifications.js` | Phase 9, all roles, own only: `GET /api/notifications` (`status=all|unread`, page, pageSize ≤ 50) → `{ unreadCount, notifications, pagination }`, `PATCH /:id` `{ isRead }`, `POST /read-all`. Someone else's → 404 `NOTIFICATION_NOT_FOUND`. |
 | `routes/analytics.js` | Phase 7, Trainer + Admin: `GET /api/analytics/overview`, `GET /api/analytics/roi`. |
+| `services/assistantLog.js`, `routes/assistantLog.js` | Phase 10 (FR20), Admin: `GET /api/assistant-log` (outcome, search, documentId, from, to, page, pageSize ≤ 50) → `{ summary, exchanges, pagination }`. Bot reply + the question before it; asker by role only; audited `ASSISTANT_LOG_VIEWED` on page 1. |
 | `services/recommendations.js` | Phase 6: `pickCandidates` (rules choose up to 3 courses), `askForReasons` (LLM words them, 8 s deadline, falls back to rule reasons), in-memory cache per trainee. |
 | `routes/me.js` | FR4–FR6, **Trainee only**. `GET /recommendations` → `{ suggestions, source }` (Phase 6). `GET /plans` → `{ summary, plans }` (courses with status, material, my feedback), `GET /courses/:id/material`, `PUT /courses/:id/progress` (`completionPct` 0/25/50/75/100), `PUT /courses/:id/feedback` (`rating` 1–5, `comment` ≤ 2000, stored as written). Trainee is always `req.user.id`; a course outside my plans is 404 `COURSE_NOT_FOUND`; feedback needs a started course (409 `COURSE_NOT_STARTED`). Writes return the refreshed `{ summary, plans }`. |
 | `middleware/uploadMaterial.js` | multer 2 disk upload of one `file` to `uploads/materials/<uuid>.<ext>`: extension, size (`MATERIAL_MAX_MB`) and magic-byte checks; `discardUpload(req)` on failure. |
@@ -74,16 +75,19 @@ Versions in use: React 19, Vite 8, react-router-dom 7, axios 1; Express 5 (Commo
 | `test/analytics.test.js` | Phase 7 (runs with `AI_FAKE=1`; fake sentiment = word list): role access, cohort numbers, sentiment scoring and failure, knowledge gaps, ROI maths, deactivated users left out. |
 | `test/reports.test.js` | Phase 8 (runs with `AI_FAKE=1`): role access, every report's shape, filters and their errors, numbers matching the dashboards, no comment/question text, PDF (read back with pdf-parse) and CSV export (BOM, formula-injection guard), audit row, System Health checks and no secrets. |
 | `test/notifications.test.js` | Phase 9 (runs with `AI_FAKE=1`): link rules (code and `CHECK`), own-data-only list/mark/read-all, each event (assign, new course, completion, low rating, SOP ready/failed), no repeats, reminders per due date, deactivated users skipped. All nine files: 303 tests. |
+| `test/chatbotEval.test.js` | Phase 10: the eval answer key (no DB, no keys): every evidence passage and expected phrase is in its SOP. FR20 tests are at the end of `chatbot.test.js`. All ten files: 316 tests. |
 | `test/fixtures/` | `galley-equipment.docx` and `makePdf.js` (builds small text PDFs in memory). |
 | `routes/documents.js` | FR13 SOP library, **Admin**: `GET /`, `POST /` (multipart `file`, `title?` → 202 processing), `GET/PUT/DELETE /:id`, `POST /:id/reindex`. `GET /:id/file` for any signed-in user (opening a citation). 409 `DOCUMENT_EXISTS` (same title), `DOCUMENT_PROCESSING`. |
 | `routes/chat.js` | FR10–FR12, all roles, own sessions only (404 `SESSION_NOT_FOUND` otherwise): `GET/POST /sessions`, `GET /sessions/:id/messages`, `DELETE /sessions/:id`, `POST /sessions/:id/messages` (`text` ≤ 2000) → `{ userMessage, message, citations, relatedCourses, session, timings }`. Per-user rate limit (429 `RATE_LIMITED`). Refusals are normal replies with `outcome: 'refused'`. |
 | `middleware/uploadSop.js` | Like `uploadMaterial.js` for SOPs: PDF/DOCX/TXT, `SOP_MAX_MB`, content check (TXT must be UTF-8 without NUL bytes) → `uploads/sops/`. |
 | `services/sopFiles.js` | SOP files on disk (`file_url` = `upload:<uuid>.<ext>`), `typeOf`, safe `pathFor`, `sendSopFile` (PDF inline). |
-| `services/ai/` | `clients.js` (OpenAI/Anthropic SDK clients, retries with backoff, 503 `AI_NOT_CONFIGURED` / `AI_UNAVAILABLE`), `embeddings.js` (batched ada-002), `moderation.js` (fails open), `llm.js` (`LLM_PROVIDER`/`LLM_MODEL`, default `claude-haiku-5-5`, effort low, handles `refusal`), `fake.js` (`AI_FAKE=1` stand-ins). |
+| `services/ai/` | `clients.js` (OpenAI/Anthropic SDK clients, retries with backoff, 503 `AI_NOT_CONFIGURED` (also for a refused key) / `AI_UNAVAILABLE`), `embeddings.js` (batched ada-002), `moderation.js` (fails open; "illicit" counts only from 0.5), `llm.js` (`LLM_PROVIDER`/`LLM_MODEL`, default `claude-haiku-5-5`, effort low, handles `refusal`), `fake.js` (`AI_FAKE=1` stand-ins). |
 | `services/rag/` | `extract.js` (pdf-parse pages, mammoth headings), `chunker.js` (section-aware, ~800 tokens, ~100 overlap), `ingest.js` (background queue, one transaction per document, `resumePending` on start), `retrieve.js` (pgvector top-k + similarity floor), `prompt.js` (system prompt, `NOT_IN_SOPS` token, 6-message history), `citations.js` (drop/renumber `[n]`), `safety.js` (rule layer), `relatedCourses.js` (course embeddings cached in memory), `answer.js` (the whole pipeline + per-stage timings). |
 | `services/chatHistory.js` | Sessions (title = first question, derived) and messages, every query scoped to the owner; `saveExchange` writes question + answer in one transaction. |
 | `scripts/ingest-sample-sops.js` | `npm run sop:samples`: loads the three **fictional** SOPs in `samples/sops/`. |
 | `scripts/measure-chat-latency.js` | `npm run chat:latency`: 10 questions through the real pipeline, p50/p95 per stage vs the 5 s target. |
+| `scripts/eval-chatbot.js`, `eval/` | Phase 10: `npm run chat:eval` grades the real pipeline on `eval/chatbot-questions.json` (36 in-scope with evidence + expected phrases, 15 out-of-scope): retrieval hit, correct, right SOP cited, declined, latency, similarity floor. `eval/answerKey.js` is shared with `test/chatbotEval.test.js`. Results in `eval/results/` (gitignored). |
+| `db/seedLoadTest.js`, `scripts/load-test.js` | Phase 10: `npm run loadtest:seed` adds 200 users `load.<role>.NNN@rj.test` (180/15/5); `npm run loadtest -- --base http://localhost:5055/api` runs a sign-in spike then N users browsing with think time (page views = parallel calls). Run the API with `AI_FAKE=1`. Localhost only. `npm run db:seed` removes them. |
 | `uploads/` | Uploaded materials (gitignored). Not served statically. |
 | `services/loginAttempts.js` | In-memory failed-login counter and temporary lock (resets on server restart). |
 | `utils/httpError.js` | `throw new HttpError(status, code, message)` from any route; `app.js` turns it into the JSON error response. |
@@ -126,6 +130,7 @@ Express 5 forwards errors thrown in async handlers to the error handler, so rout
 | `src/pages/notifications/` | Phase 9, all roles, `/notifications`: All / Unread tabs, paging, mark read/unread, mark all read (+ `notifications.css`; tabs reuse `.tab-filter` from `training.css`). |
 | `src/pages/admin/SystemHealth.jsx` | Phase 8, Admin, `/admin/system-health`: one card per health check (+ `systemHealth.css`). |
 | `src/pages/admin/SopLibrary.jsx` | Phase 5, Admin, `/admin/sop-library`: table with status badges, polls every 3 s while indexing, `SopUploadModal` (upload, re-upload, rename). |
+| `src/pages/admin/AssistantLog.jsx` | Phase 10 (FR20), Admin, `/admin/assistant-log` (button on SOP Library): Not found / Refused / Answered / All tabs with counts, search, cited SOP, dates. |
 | `src/styles/` | `tokens.css` (design tokens), `global.css`. |
 | `.env.example` | `VITE_API_URL=http://localhost:5000/api` |
 
@@ -256,7 +261,7 @@ Sidebar items not yet routed:
 - Related courses: by meaning (course "name — plan" embeddings cached in memory), trainees see only their own plans' courses with progress.
 - Any signed-in user may open a cited SOP file. SOP audit actions: `SOP_UPLOADED`, `SOP_UPDATED`, `SOP_REINDEXED`, `SOP_DELETED`.
 - Design differences: no Export button, no "quiz me" tip, no settings gear.
-- `RAG_MIN_SIMILARITY` (0.78 for ada-002) is not yet calibrated with real keys.
+- `RAG_MIN_SIMILARITY` (0.78 for ada-002) was checked in the Phase 10 eval: below every evidence passage (lowest 0.800), above general off-topic questions (≤ 0.74). Near misses score up to 0.886, so no floor alone separates them.
 
 ## Agreed for Phase 6 (AI suggestions on My Dashboard)
 
@@ -291,9 +296,19 @@ Sidebar items not yet routed:
 - Links: trainees → `/materials?plan=<id>` (My Materials follows a changed `?plan=` while open); trainers/admins → `/plans/<id>`; SOPs → `/admin/sop-library`.
 - Frontend: bell with unread badge + dropdown in the top bar (all roles), polling every 60 s and on tab focus (no WebSockets); full page `/notifications` for all roles. No design screenshot exists for either; the bell follows the dot in Trainee_dashboard.png.
 
+## Agreed for Phase 10 (Testing)
+
+- Three parts: functional (all 20 FRs, `docs/testing/fr-traceability.md`), performance (200 concurrent users), chatbot accuracy eval. Method and results in `docs/testing/README.md`.
+- FR20 was the only FR with nothing built: option (a) chosen — Admin-only, read-only Assistant Log (`/admin/assistant-log`, button on SOP Library). Asker shown by role only; each search audited (`ASSISTANT_LOG_VIEWED`). No schema change; a deleted conversation also leaves the log (GP1 cascade).
+- FR3, FR6, FR16, FR18 are "met, differently" (reasons in the traceability table). GP1 has no FR for notifications (Phase 9 is an addition).
+- Load test: plain Node script, 200 distinct seeded users, sign-in spike then think-time browsing, API run with `AI_FAKE=1`. Target used: p95 page view < 3 s, no errors (replace with GP1 NFR wording if it differs).
+- Load-test finding: `server.js` sizes `UV_THREADPOOL_SIZE` to the CPU (bcrypt sign-in spike p95 12.4 s → 4.7 s). Eval finding: a refused API key (401/403) is `AI_NOT_CONFIGURED`, not "try again".
+- Eval grading is deterministic (evidence passage in retrieved chunks, expected phrases in the answer, right SOP cited, out-of-scope not answered). No LLM judge. 51 questions (36 in scope, 15 out incl. 4 harmful). Final real run 20 Nov 2026: 36/36 pass, 14/15 declined (oos-05 near miss got an accurate "no maximum is stated" reply; strict rule still counts it), 4/4 harmful refused, p95 1.9 s.
+- Eval finding, agreed fix (NFR18): OpenAI moderation flagged fire-extinguisher questions as illicit/violent. `services/ai/moderation.js` `flaggedCategories` now counts `illicit` and `illicit/violent` only from score 0.5; every other flagged category counts as before; applies to questions and answers.
+
 ## Branches
 
-- feature/phase3-rag-spike holds the RAG spike (backend/spikes/rag/). It stays on its own branch and is not merged into dev. Its eval output (last-eval.json) is gitignored. Phase 7 is on feature/phase7-analytics, branched from feature/phase6-recommendations (Phase 6 was not yet merged into dev). Phase 8 is on feature/phase8-reports, branched from feature/phase7-analytics. Phase 9 is on feature/phase9-notifications, branched from feature/phase8-reports. Phase 5 (feature/phase5-chatbot) reuses its chunker, prompt and fake mode in `services/rag/` and `services/ai/`.
+- feature/phase3-rag-spike holds the RAG spike (backend/spikes/rag/). It stays on its own branch and is not merged into dev. Its eval output (last-eval.json) is gitignored. Phase 7 is on feature/phase7-analytics, branched from feature/phase6-recommendations (Phase 6 was not yet merged into dev). Phase 8 is on feature/phase8-reports, branched from feature/phase7-analytics. Phase 9 is on feature/phase9-notifications, branched from feature/phase8-reports. Phase 10 is on feature/phase10-testing, branched from feature/phase9-notifications. Phase 5 (feature/phase5-chatbot) reuses its chunker, prompt and fake mode in `services/rag/` and `services/ai/`.
 
 ## Decisions for Phase 4
 

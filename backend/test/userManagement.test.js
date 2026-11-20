@@ -61,7 +61,7 @@ after(async () => {
 });
 
 // ---------------------------------------------------------------------
-test('login', async (t) => {
+test('login (NFR05)', async (t) => {
   await t.test('success returns token and user without secrets', async () => {
     const res = await login('trainer@rj.com');
     assert.equal(res.status, 200);
@@ -140,7 +140,7 @@ test('role-based access (NFR07)', async (t) => {
 });
 
 // ---------------------------------------------------------------------
-test('GET /api/users', async (t) => {
+test('GET /api/users (FR19)', async (t) => {
   const admin = as('admin@rj.com');
 
   await t.test('lists users with counts and pagination', async () => {
@@ -208,7 +208,7 @@ test('GET /api/users', async (t) => {
 });
 
 // ---------------------------------------------------------------------
-test('GET /api/departments', async () => {
+test('GET /api/departments (FR8 groups)', async () => {
   const res = await as('admin@rj.com').get('/api/departments');
   assert.equal(res.status, 200);
   assert.equal(res.body.departments.length, 4);
@@ -319,7 +319,7 @@ test('invite → set password → sign in (FR1)', async (t) => {
 });
 
 // ---------------------------------------------------------------------
-test('password-reset link for an active user (FR1)', async () => {
+test('password-reset link for an active user (FR3 as built, FR1)', async () => {
   const admin = as('admin@rj.com');
   const id = ids['trainee2@rj.com'];
 

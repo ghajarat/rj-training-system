@@ -476,3 +476,87 @@ test('chat: per-user rate limit', async () => {
   // Another user is not affected.
   assert.equal((await ask('trainer@rj.com', await newSession('trainer@rj.com'), 'hello')).status, 201);
 });
+
+// ---------------------------------------------------------------------
+// Runs last: reviews the exchanges the tests above created.
+test('assistant log for review and quality improvement (FR20)', async (t) => {
+  const log = (query = '') => admin().get(`/api/assistant-log${query}`);
+  const viewedCount = async () => (await db.query(
+    "SELECT COUNT(*)::int AS n FROM audit_logs WHERE action = 'ASSISTANT_LOG_VIEWED'")).rows[0].n;
+
+  await t.test('admin only (NFR07)', async () => {
+    assert.equal((await request(app).get('/api/assistant-log')).status, 401);
+    for (const email of ['trainee@rj.com', 'trainer@rj.com']) {
+      assert.equal((await as(email).get('/api/assistant-log')).status, 403, email);
+    }
+  });
+
+  await t.test('every bot reply is listed with its question, outcome and sources', async () => {
+    const { rows } = await db.query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE outcome = 'not_found')::int AS not_found
+         FROM chat_messages WHERE sender_role = 'bot'`);
+    const res = await log('?pageSize=50');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.summary.total, rows[0].total);
+    assert.equal(res.body.summary.notFound, rows[0].not_found);
+    assert.equal(res.body.summary.answered + res.body.summary.notFound + res.body.summary.refused, rows[0].total);
+    assert.equal(res.body.pagination.total, rows[0].total);
+    for (const e of res.body.exchanges) {
+      assert.equal(typeof e.question, 'string');
+      assert.ok(['Trainee', 'Trainer', 'Admin'].includes(e.askedBy));
+    }
+    const smoke = res.body.exchanges.find(e => /smoke hood humidity/.test(e.question));
+    assert.equal(smoke.outcome, 'answered');
+    assert.equal(smoke.citations[0].documentId, docs.preflight);
+    assert.equal(smoke.citations[0].section, '5.3 Smoke hoods (protective breathing equipment)');
+  });
+
+  await t.test('the asker is shown by role only, never by name or email', async () => {
+    const body = JSON.stringify((await log('?pageSize=50')).body);
+    const { rows } = await db.query('SELECT full_name, email FROM users');
+    for (const u of rows) {
+      assert.ok(!body.includes(u.email), u.email);
+      assert.ok(!body.includes(u.full_name), u.full_name);
+    }
+  });
+
+  await t.test('filters: outcome, cited SOP and search', async () => {
+    let res = await log('?outcome=not_found');
+    assert.ok(res.body.exchanges.length > 0);
+    assert.ok(res.body.exchanges.every(e => e.outcome === 'not_found'));
+    assert.ok(res.body.exchanges.some(e => e.question === 'What is the capital city of France?'));
+    assert.equal(res.body.summary.total, (await log()).body.summary.total, 'the summary ignores the outcome filter');
+
+    res = await log(`?documentId=${docs.preflight}`);
+    assert.ok(res.body.exchanges.length > 0);
+    assert.ok(res.body.exchanges.every(e => e.citations.some(c => c.documentId === docs.preflight)));
+
+    res = await log('?search=smoke%20hood');
+    assert.ok(res.body.exchanges.length > 0);
+    assert.ok(res.body.exchanges.every(e => /smoke hood/i.test(e.question + e.answer)));
+
+    const today = new Date().toISOString().slice(0, 10);
+    assert.equal((await log('?to=2000-01-01')).body.summary.total, 0);
+    assert.ok((await log(`?from=${today}&to=${today}`)).status === 200);
+  });
+
+  await t.test('bad filters are 400 with a clear message', async () => {
+    for (const q of ['?outcome=maybe', '?from=2026-02-30', '?from=2026-05-02&to=2026-05-01',
+      '?documentId=123', '?pageSize=51', `?search=${'a'.repeat(101)}`]) {
+      const res = await log(q);
+      assert.equal(res.status, 400, q);
+      assert.equal(res.body.error.code, 'VALIDATION');
+    }
+  });
+
+  await t.test('opening the log is audited once per search, not per page', async () => {
+    const before = await viewedCount();
+    await log('?outcome=refused');
+    await log('?outcome=refused&page=2&pageSize=1');
+    assert.equal(await viewedCount(), before + 1);
+    const { rows } = await db.query(
+      "SELECT details FROM audit_logs WHERE action = 'ASSISTANT_LOG_VIEWED' ORDER BY created_at DESC LIMIT 1");
+    assert.deepEqual(rows[0].details, { outcome: 'refused' });
+  });
+});

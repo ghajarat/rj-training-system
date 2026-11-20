@@ -1,5 +1,14 @@
 // Starts the HTTP server. The app itself is built in app.js.
+const os = require('os');
 const config = require('./config');
+
+// Phase 10 load-test finding: bcrypt runs on Node's worker thread pool,
+// which has only 4 threads by default, so 200 people signing in at the same
+// moment queue behind each other (p95 sign-in 12.4 s). One thread per CPU
+// core brought it to 4.6 s. It must be set before the pool is first used,
+// which is why it is here, before anything else runs. UV_THREADPOOL_SIZE
+// in .env (read by config.js above) still wins.
+process.env.UV_THREADPOOL_SIZE ||= String(Math.max(4, os.availableParallelism()));
 const app = require('./app');
 const ingest = require('./services/rag/ingest');
 const sentiment = require('./services/sentiment');

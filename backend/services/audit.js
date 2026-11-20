@@ -34,6 +34,8 @@ const ACTIONS = Object.freeze({
   SOP_DELETED: 'SOP_DELETED',
   // Phase 8 — reports (FR17). Report id, format and filters go in `details`.
   REPORT_EXPORTED: 'REPORT_EXPORTED',
+  // Phase 10 — FR20 Assistant log. The filters used go in `details`.
+  ASSISTANT_LOG_VIEWED: 'ASSISTANT_LOG_VIEWED',
 });
 
 const ACTION_VALUES = Object.values(ACTIONS);

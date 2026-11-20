@@ -10,7 +10,10 @@
     "db:seed": "node db/seed.js && node db/seedDemoCohort.js",
     "db:reset": "node db/migrate.js --reset && node db/seed.js && node db/seedDemoCohort.js",
     "sop:samples": "node scripts/ingest-sample-sops.js",
-    "chat:latency": "node scripts/measure-chat-latency.js"
+    "chat:latency": "node scripts/measure-chat-latency.js",
+    "chat:eval": "node scripts/eval-chatbot.js",
+    "loadtest:seed": "node db/seedLoadTest.js",
+    "loadtest": "node scripts/load-test.js"
   },
   "keywords": [],
   "author": "",

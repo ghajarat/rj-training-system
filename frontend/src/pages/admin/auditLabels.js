@@ -24,6 +24,8 @@ export const ACTION_INFO = {
   SOP_DELETED:       { label: 'Deleted SOP',        tone: 'danger' },
   // Phase 8 — reports (FR17)
   REPORT_EXPORTED:   { label: 'Exported report',    tone: 'neutral' },
+  // Phase 10 — Assistant log (FR20)
+  ASSISTANT_LOG_VIEWED: { label: 'Viewed assistant log', tone: 'neutral' },
 };
 
 const FIELD_LABELS = {

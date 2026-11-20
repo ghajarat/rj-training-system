@@ -48,7 +48,7 @@ function plan(name, dueDate, courses, extra = {}) {
 
 const FAR = '2026-12-31';
 
-test('rules: the most urgent kind comes first', () => {
+test('rules: the most urgent kind comes first (FR18)', () => {
   const picked = pickCandidates([
     plan('Later', FAR, [course('in_progress', 50)]),
     plan('Soon', '2026-06-20', [course()]),
@@ -59,7 +59,7 @@ test('rules: the most urgent kind comes first', () => {
   assert.match(picked[1].reason, /due in 5 days/);
 });
 
-test('rules: a plan offers its first unfinished course, in plan order', () => {
+test('rules: a plan offers its first unfinished course, in plan order (FR18)', () => {
   const second = course();
   const picked = pickCandidates([plan('P', FAR, [course('completed', 100), second, course()])], [], NOW);
   assert.equal(picked.length, 1);
@@ -67,7 +67,7 @@ test('rules: a plan offers its first unfinished course, in plan order', () => {
   assert.equal(picked[0].kind, 'next');
 });
 
-test('rules: finished, empty and not-yet-begun plans offer nothing', () => {
+test('rules: finished, empty and not-yet-begun plans offer nothing (FR18)', () => {
   const picked = pickCandidates([
     plan('Done', FAR, [course('completed', 100)], { status: 'completed' }),
     plan('Empty', FAR, []),
@@ -76,12 +76,12 @@ test('rules: finished, empty and not-yet-begun plans offer nothing', () => {
   assert.deepEqual(picked, []);
 });
 
-test('rules: an upcoming plan the trainee already opened still counts', () => {
+test('rules: an upcoming plan the trainee already opened still counts (FR18)', () => {
   const picked = pickCandidates([plan('Upcoming', FAR, [course('started')], { upcoming: true })], [], NOW);
   assert.equal(picked[0].kind, 'continue');
 });
 
-test('rules: a course asked about is suggested unless it is finished or upcoming', () => {
+test('rules: a course asked about is suggested unless it is finished or upcoming (FR18)', () => {
   const asked = course();
   const finished = course('completed', 100);
   const future = course();
@@ -93,13 +93,13 @@ test('rules: a course asked about is suggested unless it is finished or upcoming
   assert.equal(picked[0].courseId, asked.id);
 });
 
-test('rules: a course offered twice keeps its more urgent reason', () => {
+test('rules: a course offered twice keeps its more urgent reason (FR18)', () => {
   const c = course();
   const picked = pickCandidates([plan('P', '2026-06-20', [c])], [c.id], NOW);
   assert.deepEqual(picked.map(x => x.kind), ['due_soon']);
 });
 
-test('rules: never more than the maximum', () => {
+test('rules: never more than the maximum (FR18)', () => {
   const plans = Array.from({ length: 6 }, (_, i) => plan(`P${i}`, FAR, [course()]));
   assert.equal(pickCandidates(plans, [], NOW).length, MAX_SUGGESTIONS);
 });
@@ -108,16 +108,16 @@ test('rules: never more than the maximum', () => {
 // The LLM's answer (no database)
 // ---------------------------------------------------------------------
 
-test('parseReasons: maps by id, whatever the order, and tidies spaces', () => {
+test('parseReasons: maps by id, whatever the order, and tidies spaces (FR18)', () => {
   const text = '[{"id":2,"reason":"Second."},{"id":1,"reason":" First\\n one. "}]';
   assert.deepEqual(parseReasons(text, 2), ['First one.', 'Second.']);
 });
 
-test('parseReasons: accepts a code fence', () => {
+test('parseReasons: accepts a code fence (FR18)', () => {
   assert.deepEqual(parseReasons('```json\n[{"id":1,"reason":"Fine."}]\n```', 1), ['Fine.']);
 });
 
-test('parseReasons: rejects anything else', () => {
+test('parseReasons: rejects anything else (FR18)', () => {
   const bad = {
     'not JSON': 'Here you go!',
     'not a list': '{"id":1,"reason":"x"}',
@@ -180,13 +180,13 @@ beforeEach(() => {
   mock.restoreAll();
 });
 
-test('API: signed-out and staff are refused', async () => {
+test('API: signed-out and staff are refused (FR18)', async () => {
   assert.equal((await request(app).get(URL)).status, 401);
   assert.equal((await get('trainer@rj.com')).status, 403);
   assert.equal((await get('admin@rj.com')).status, 403);
 });
 
-test('API: suggests only the trainee\'s own unfinished courses, with AI reasons', async () => {
+test('API: suggests only the trainee\'s own unfinished courses, with AI reasons (FR18)', async () => {
   const res = await get('trainee@rj.com');
   assert.equal(res.status, 200);
   assert.equal(res.body.source, 'ai');
@@ -203,7 +203,7 @@ test('API: suggests only the trainee\'s own unfinished courses, with AI reasons'
   }
 });
 
-test('API: a trainee with everything finished gets none, and no LLM call', async () => {
+test('API: a trainee with everything finished gets none, and no LLM call (FR18)', async () => {
   const generate = mock.method(llm, 'generate', llm.generate);
   const res = await get('trainee2@rj.com');
   assert.equal(res.status, 200);
@@ -211,7 +211,7 @@ test('API: a trainee with everything finished gets none, and no LLM call', async
   assert.equal(generate.mock.callCount(), 0);
 });
 
-test('API: falls back to the rules when the LLM fails, refuses or answers badly', async () => {
+test('API: falls back to the rules when the LLM fails, refuses or answers badly (FR18)', async () => {
   const answers = {
     fails: async () => { throw new Error('down'); },
     refuses: async () => ({ text: '', refused: true }),
@@ -230,7 +230,7 @@ test('API: falls back to the rules when the LLM fails, refuses or answers badly'
   logged.mock.restore();
 });
 
-test('API: the LLM is asked once, and again only when progress changes', async () => {
+test('API: the LLM is asked once, and again only when progress changes (FR18)', async () => {
   const generate = mock.method(llm, 'generate', llm.generate);
   const [first] = (await get('trainee@rj.com')).body.suggestions;
   await get('trainee@rj.com');
@@ -243,7 +243,7 @@ test('API: the LLM is asked once, and again only when progress changes', async (
   assert.equal(generate.mock.callCount(), 2);
 });
 
-test('API: a course the assistant linked to my question is suggested', async () => {
+test('API: a course the assistant linked to my question is suggested (FR18)', async () => {
   // Lina has finished her plan, so give her a new plan with two open courses:
   // the second would not be suggested without the chat link.
   const created = await db.query(

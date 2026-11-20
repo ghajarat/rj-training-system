@@ -5,6 +5,7 @@
 // 'processing', the list refreshes itself every few seconds until it turns
 // 'ready' or 'failed'. Every change is written to the audit log (FR2).
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { deleteDocument, openDocument, reindexDocument } from '../../api/documents';
 import Badge from '../../components/Badge';
@@ -43,6 +44,7 @@ function StatusCell({ doc }) {
 }
 
 export default function SopLibrary() {
+  const navigate = useNavigate();
   const documents = useFetch('/documents');
   const [search, setSearch] = useState('');
   // null | { type: 'upload' } | { type: 'replace' | 'delete', doc }
@@ -103,7 +105,13 @@ export default function SopLibrary() {
         eyebrow="Knowledge Base"
         title="SOP Library"
         subtitle="The company SOPs the AI Assistant answers from. Each file is split into passages and indexed, so answers can cite it."
-        actions={<Button icon="upload" onClick={() => { setNotice(null); setDialog({ type: 'upload' }); }}>Upload SOP</Button>}
+        actions={(
+          <>
+            {/* FR20: review what the assistant answered from these SOPs */}
+            <Button variant="secondary" icon="chat" onClick={() => navigate('/admin/assistant-log')}>Assistant log</Button>
+            <Button icon="upload" onClick={() => { setNotice(null); setDialog({ type: 'upload' }); }}>Upload SOP</Button>
+          </>
+        )}
       />
 
       {notice && (

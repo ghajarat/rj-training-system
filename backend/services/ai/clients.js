@@ -36,6 +36,12 @@ function anthropicClient() {
 function unavailable(service, err) {
   if (err instanceof HttpError) return err;
   console.error(`${service} request failed: ${err.status || ''} ${err.message}`);
+  // Phase 10 finding: an expired or wrong key (401/403) will not fix itself
+  // in a minute, so "try again" would mislead. Say it is a setup problem.
+  if (err.status === 401 || err.status === 403) {
+    return new HttpError(503, 'AI_NOT_CONFIGURED',
+      `The AI assistant cannot reach ${service}: the server's API key was refused (expired or wrong). Please tell your administrator.`);
+  }
   return new HttpError(503, 'AI_UNAVAILABLE',
     'The AI service is not responding right now. Please try again in a minute.');
 }

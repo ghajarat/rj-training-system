@@ -24,7 +24,7 @@ const { worst } = require('../services/systemHealth');
 // Units (no database)
 // ---------------------------------------------------------------------
 
-test('export: values are formatted for people', () => {
+test('export: values are formatted for people (FR17)', () => {
   const f = reportExport.formatValue;
   assert.equal(f(null, 'int'), '-');
   assert.equal(f(12345, 'int'), '12,345');
@@ -36,7 +36,7 @@ test('export: values are formatted for people', () => {
   assert.equal(f('2026-11-04', 'date'), '4 Nov 2026');
 });
 
-test('export: CSV cells are quoted and protected against formula injection', () => {
+test('export: CSV cells are quoted and protected against formula injection (FR17)', () => {
   const c = reportExport.csvCell;
   assert.equal(c('plain'), 'plain');
   assert.equal(c('a,b'), '"a,b"');
@@ -49,12 +49,12 @@ test('export: CSV cells are quoted and protected against formula injection', () 
   assert.equal(c(null), '');
 });
 
-test('export: PDF text outside the built-in font is replaced, not garbled', () => {
+test('export: PDF text outside the built-in font is replaced, not garbled (FR17)', () => {
   assert.equal(reportExport.pdfText('Café − 5 — ok'), 'Café - 5 — ok');
   assert.equal(reportExport.pdfText('عمر'), '???');
 });
 
-test('system health: overall status is the worst check', () => {
+test('system health: overall status is the worst check (Phase 8)', () => {
   assert.equal(worst(['ok', 'ok']), 'ok');
   assert.equal(worst(['ok', 'warning', 'ok']), 'warning');
   assert.equal(worst(['warning', 'error', 'ok']), 'error');
@@ -112,7 +112,7 @@ after(async () => {
   await db.pool.end();
 });
 
-test('reports: signed-out users and trainees are refused', async () => {
+test('reports: signed-out users and trainees are refused (FR17)', async () => {
   for (const url of ['/api/reports', '/api/reports/cohort-progress', '/api/reports/cohort-progress/export']) {
     assert.equal((await request(app).get(url)).status, 401, url);
     const res = await get(url, 'trainee@rj.com');
@@ -121,7 +121,7 @@ test('reports: signed-out users and trainees are refused', async () => {
   }
 });
 
-test('reports: trainers and admins see the catalogue', async () => {
+test('reports: trainers and admins see the catalogue (FR17)', async () => {
   for (const email of ['trainer@rj.com', 'admin@rj.com']) {
     const res = await get('/api/reports', email);
     assert.equal(res.status, 200);
@@ -130,7 +130,7 @@ test('reports: trainers and admins see the catalogue', async () => {
   }
 });
 
-test('reports: every report builds with the same shape', async () => {
+test('reports: every report builds with the same shape (FR17)', async () => {
   const { body: { reports } } = await get('/api/reports', 'trainer@rj.com');
   for (const r of reports) {
     const res = await get(`/api/reports/${r.id}`, 'trainer@rj.com');
@@ -147,14 +147,14 @@ test('reports: every report builds with the same shape', async () => {
   }
 });
 
-test('reports: unknown report is 404', async () => {
+test('reports: unknown report is 404 (FR17)', async () => {
   const res = await get('/api/reports/salaries', 'admin@rj.com');
   assert.equal(res.status, 404);
   assert.equal(res.body.error.code, 'REPORT_NOT_FOUND');
   assert.equal((await get('/api/reports/salaries/export', 'admin@rj.com')).status, 404);
 });
 
-test('cohort progress: matches the seed and leaves out deactivated users', async () => {
+test('cohort progress: matches the seed and leaves out deactivated users (FR17)', async () => {
   const { body } = await get('/api/reports/cohort-progress', 'trainer@rj.com');
   const rows = body.sections[0].rows;
   const names = new Set(rows.map(r => r.trainee));
@@ -169,7 +169,7 @@ test('cohort progress: matches the seed and leaves out deactivated users', async
   assert.equal(summary.Overdue, 1);
 });
 
-test('cohort progress: filters narrow the rows and are named in the report', async () => {
+test('cohort progress: filters narrow the rows and are named in the report (FR17)', async () => {
   const planId = await idOf('training_plans', 'plan_name', 'Aviation Security Refresher');
   let res = await get(`/api/reports/cohort-progress?planId=${planId}`, 'trainer@rj.com');
   assert.equal(res.status, 200);
@@ -187,7 +187,7 @@ test('cohort progress: filters narrow the rows and are named in the report', asy
   assert.ok(res.body.sections[0].rows.every(r => r.department === 'Ground Operations'));
 });
 
-test('cohort progress: bad filters are refused with a clear message', async () => {
+test('cohort progress: bad filters are refused with a clear message (FR17)', async () => {
   let res = await get('/api/reports/cohort-progress?planId=abc', 'trainer@rj.com');
   assert.equal(res.status, 400);
   assert.equal(res.body.error.code, 'VALIDATION');
@@ -204,13 +204,13 @@ test('cohort progress: bad filters are refused with a clear message', async () =
   assert.match(res.body.error.message, /status must be one of/);
 });
 
-test('plan summary: agrees with the plan progress numbers', async () => {
+test('plan summary: agrees with the plan progress numbers (FR17)', async () => {
   const { body } = await get('/api/reports/plan-summary', 'admin@rj.com');
   const avsec = body.sections[0].rows.find(r => r.plan === 'Aviation Security Refresher');
   assert.deepEqual([avsec.assigned, avsec.completed, avsec.overdue, avsec.avgCompletion], [2, 1, 1, 80]);
 });
 
-test('feedback: ratings per course, no comment text', async () => {
+test('feedback: ratings per course, no comment text (FR17)', async () => {
   const { body } = await get('/api/reports/feedback', 'trainer@rj.com');
   const summary = Object.fromEntries(body.summary.map(s => [s.label, s.value]));
   assert.equal(summary.Ratings, 5);
@@ -219,7 +219,7 @@ test('feedback: ratings per course, no comment text', async () => {
   assert.ok(body.notes.some(n => /waiting for an AI score/.test(n)));
 });
 
-test('ROI: same figures as the Analytics & ROI page', async () => {
+test('ROI: same figures as the Analytics & ROI page (FR17)', async () => {
   const [{ body: rep }, { body: roi }] = await Promise.all([
     get('/api/reports/roi', 'admin@rj.com'),
     get('/api/analytics/roi', 'admin@rj.com'),
@@ -232,7 +232,7 @@ test('ROI: same figures as the Analytics & ROI page', async () => {
   assert.ok(rep.notes.some(n => /demo assumptions/.test(n)));
 });
 
-test('AI usage: default period is the last 30 days; dates are checked', async () => {
+test('AI usage: default period is the last 30 days; dates are checked (FR17)', async () => {
   let res = await get('/api/reports/ai-usage', 'trainer@rj.com');
   assert.equal(res.status, 200);
   assert.match(res.body.filters[0].value, /^\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}$/);
@@ -247,7 +247,7 @@ test('AI usage: default period is the last 30 days; dates are checked', async ()
   assert.equal(res.status, 400);
 });
 
-test('AI usage: counts questions by outcome, never their text', async () => {
+test('AI usage: counts questions by outcome, never their text (FR17)', async () => {
   const { rows: [omar] } = await db.query(`SELECT user_id FROM users WHERE email = 'trainee@rj.com'`);
   const { rows: [s] } = await db.query(
     'INSERT INTO chat_sessions (user_id) VALUES ($1) RETURNING session_id', [omar.user_id]);
@@ -266,7 +266,7 @@ test('AI usage: counts questions by outcome, never their text', async () => {
   assert.ok(!JSON.stringify(body).includes('secret question text'));
 });
 
-test('export: PDF download is a real PDF with the report in it, and is audited', async () => {
+test('export: PDF download is a real PDF with the report in it, and is audited (FR17)', async () => {
   const res = await get('/api/reports/cohort-progress/export?format=pdf', 'trainer@rj.com')
     .buffer(true).parse(binary);
   assert.equal(res.status, 200);
@@ -289,7 +289,7 @@ test('export: PDF download is a real PDF with the report in it, and is audited',
   assert.equal(rows[0].details.format, 'pdf');
 });
 
-test('export: PDF is the default; every report exports', async () => {
+test('export: PDF is the default; every report exports (FR17)', async () => {
   for (const id of ['plan-summary', 'feedback', 'roi', 'ai-usage']) {
     const res = await get(`/api/reports/${id}/export`, 'admin@rj.com').buffer(true).parse(binary);
     assert.equal(res.status, 200, id);
@@ -298,7 +298,7 @@ test('export: PDF is the default; every report exports', async () => {
   }
 });
 
-test('export: CSV has the filters, the rows and an Excel-friendly BOM', async () => {
+test('export: CSV has the filters, the rows and an Excel-friendly BOM (FR17)', async () => {
   const planId = await idOf('training_plans', 'plan_name', 'Aviation Security Refresher');
   const res = await get(`/api/reports/cohort-progress/export?format=csv&planId=${planId}`, 'admin@rj.com')
     .buffer(true).parse(binary);
@@ -310,19 +310,19 @@ test('export: CSV has the filters, the rows and an Excel-friendly BOM', async ()
   assert.match(csv, /Yousef Nasser,Ground Operations,Aviation Security Refresher/);
 });
 
-test('export: unknown format is refused', async () => {
+test('export: unknown format is refused (FR17)', async () => {
   const res = await get('/api/reports/roi/export?format=xlsx', 'admin@rj.com');
   assert.equal(res.status, 400);
   assert.match(res.body.error.message, /pdf or csv/);
 });
 
-test('system health: admin only', async () => {
+test('system health: admin only (Phase 8, NFR07)', async () => {
   assert.equal((await request(app).get('/api/system/health')).status, 401);
   assert.equal((await get('/api/system/health', 'trainer@rj.com')).status, 403);
   assert.equal((await get('/api/system/health', 'trainee@rj.com')).status, 403);
 });
 
-test('system health: reports every check and never a secret', async () => {
+test('system health: reports every check and never a secret (Phase 8)', async () => {
   const res = await get('/api/system/health', 'admin@rj.com');
   assert.equal(res.status, 200);
   const { checks } = res.body;
