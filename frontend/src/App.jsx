@@ -34,6 +34,7 @@ import AIAssistant from './pages/assistant/AIAssistant';
 import SopLibrary from './pages/admin/SopLibrary';
 import SystemHealth from './pages/admin/SystemHealth';
 import Reports from './pages/reports/Reports';
+import Notifications from './pages/notifications/Notifications';
 
 const { TRAINEE, TRAINER, ADMIN } = ROLES;
 
@@ -75,6 +76,7 @@ export default function App() {
               <Route element={<ProtectedRoute roles={[TRAINEE, TRAINER, ADMIN]} />}>
                 <Route path="/materials" element={<MaterialsPage />} />
                 <Route path="/assistant" element={<AIAssistant />} />
+                <Route path="/notifications" element={<Notifications />} />
               </Route>
 
               <Route element={<ProtectedRoute roles={[TRAINER, ADMIN]} />}>

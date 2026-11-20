@@ -38,6 +38,14 @@ export default function MyMaterials() {
   const [tab, setTab] = useState('all');
   const [search, setSearch] = useState('');
   const [planId, setPlanId] = useState(() => params.get('plan') || '');
+  // A notification link (/materials?plan=...) opened while this page is
+  // already showing changes only the URL; follow it to the new plan.
+  const paramPlan = params.get('plan') || '';
+  const [seenParamPlan, setSeenParamPlan] = useState(paramPlan);
+  if (paramPlan !== seenParamPlan) {
+    setSeenParamPlan(paramPlan);
+    setPlanId(paramPlan);
+  }
 
   const plans = useMemo(() => training.data?.plans || [], [training.data]);
   const allCourses = useMemo(() => flattenCourses(plans), [plans]);

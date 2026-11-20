@@ -5,6 +5,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import BrandMark from '../components/BrandMark';
 import Icon from '../components/Icon';
+import NotificationBell from './NotificationBell';
 import { initials } from '../utils/format';
 import { navFor, titleFor } from './navigation';
 import './AppShell.css';
@@ -93,9 +94,7 @@ export default function AppShell() {
           </label>
 
           <div className="topbar__actions">
-            <button type="button" className="topbar__icon-btn" aria-label="Notifications">
-              <Icon name="bell" size={17} />
-            </button>
+            <NotificationBell />
             <div className="topbar__user">
               <span className="avatar">{initials(user.fullName)}</span>
               <span className="topbar__user-text">

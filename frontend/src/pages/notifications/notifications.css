@@ -1,0 +1,96 @@
+/* Notifications page (Phase 9). The tabs reuse .tab-filter from
+   training/training.css, imported by Notifications.jsx. */
+
+.notif-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.notif-list.is-loading {
+  opacity: 0.55;
+  transition: opacity 150ms ease;
+}
+
+.notif {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.notif + .notif {
+  border-top: 1px solid var(--color-border);
+}
+
+.notif.is-unread {
+  background: var(--color-accent-soft);
+}
+
+.notif__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+}
+
+.is-unread .notif__dot {
+  background: var(--color-accent);
+}
+
+.notif__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.notif__message {
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.is-unread .notif__message {
+  font-weight: 600;
+}
+
+.notif__message--link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notif__message--link:hover {
+  text-decoration: underline;
+}
+
+.notif__message--link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.notif__time {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+@media (max-width: 600px) {
+  .notif {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+
+  /* The button drops under the message, aligned with the text */
+  .notif .btn {
+    margin-left: 20px;
+  }
+}

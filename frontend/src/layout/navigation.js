@@ -39,6 +39,7 @@ export function navFor(role) {
 // Pages reached from inside another page rather than from the sidebar.
 const SUB_PAGES = [
   { path: '/admin/audit-log', section: 'User Management', label: 'Audit Log' },
+  { path: '/notifications', section: 'Workspace', label: 'Notifications' },
 ];
 
 // Page title for the top bar breadcrumb.
