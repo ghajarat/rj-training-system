@@ -155,3 +155,35 @@ Considered and rejected: a `reports` table keeping generated files. A report
 is cheap to rebuild and always up to date when rebuilt; a stored copy would
 hold personal data that goes stale, and the audit log already records who
 exported what and when.
+
+## Phase 9 — In-app notifications (migration 005)
+
+GP1 Table 29 (`notifications`) has `notif_id`, `user_id`, `message` and
+`is_read`. Migration `005_notifications.sql` adds three columns. Nothing is
+removed or renamed, and no new table is added.
+
+| Change | Why |
+|---|---|
+| `notifications.created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()` (+ index `(user_id, created_at DESC)`) | The bell and the Notifications page list a user's notifications newest first and show "2 hours ago". GP1 stores no time, so there is no order to show them in. Rows from before the migration get the migration time. |
+| `notifications.link TEXT NULL`, `CHECK` it starts with one `/` and is at most 300 characters | Clicking a notification opens the page it is about (a plan, My Materials filtered to a plan, the SOP Library). The link is stored, not rebuilt from the message, so wording can change freely. Only paths inside the app are allowed (also checked in `services/notifications.js`), so a notification can never send someone to an outside site. |
+| `notifications.event_key VARCHAR(120) NULL`, `UNIQUE (user_id, event_key)` | Due-date reminders come from a job that runs every 10 minutes; "You completed this plan" can be triggered again if a trainee moves a course back and forward. The key names the event (`plan-due-soon:<planId>:<dueDate>`, `plan-completed:<planId>`, ...) and `INSERT ... ON CONFLICT DO NOTHING` makes a repeat insert nothing. NULL for notifications that may legitimately repeat (a new course added); PostgreSQL treats NULLs as distinct, so those never collide. |
+
+What creates a notification (all in the same transaction as the change that
+causes it, so there is never a notification for a change that failed):
+
+| Recipient | Event |
+|---|---|
+| Trainee | Assigned a plan (FR8); a course added to one of their plans (FR7); a plan due within 7 days or overdue (job, once per plan and due date); finished every course of a plan (FR5, once) |
+| Plan creator (Trainer/Admin) | A trainee finished their plan (once per trainee); a trainee rated a course 1 or 2 stars (FR6, star rating only, never the comment) |
+| Admin who started the indexing | An SOP is ready, or failed with the reason (FR13) |
+
+Deactivated users get no notifications. Notifications are read and marked
+read only by their owner (`/api/notifications`); there is no API to create
+one.
+
+Considered and rejected: a `type` column with message templates in the
+frontend. Storing the finished sentence is what GP1 already does
+(`message TEXT`), keeps old notifications readable if templates change, and
+needs one column less. Also rejected: real-time push (WebSockets). The bell
+polls once a minute, which is enough for training reminders and needs no
+extra server infrastructure.
