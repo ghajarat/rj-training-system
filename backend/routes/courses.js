@@ -23,6 +23,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 const { uploadMaterial, discardUpload } = require('../middleware/uploadMaterial');
 const audit = require('../services/audit');
 const materialFiles = require('../services/materialFiles');
+const notifications = require('../services/notifications');
 const { COURSE_SELECT, toCourseDto, findCourseById } = require('../services/courses');
 const { lockPlan } = require('../services/plans');
 const { syncAssignmentStatus } = require('../services/progress');
@@ -143,6 +144,8 @@ router.post('/', uploadMaterial, async (req, res) => {
       const courseId = rows[0].course_id;
       // FR5: trainees who had finished this plan now have one more course to do.
       await syncAssignmentStatus(client, plan.plan_id);
+      // Phase 9: tell the plan's trainees about the new course.
+      await notifications.courseAdded(client, { plan, courseName: name });
 
       await audit.record(client, {
         actorId: req.user.id,

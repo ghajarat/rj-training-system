@@ -3,8 +3,10 @@ const config = require('./config');
 const app = require('./app');
 const ingest = require('./services/rag/ingest');
 const sentiment = require('./services/sentiment');
+const { sendDueReminders } = require('./services/notificationReminders');
 
 const SENTIMENT_SWEEP_MS = 10 * 60 * 1000;
+const REMINDER_SWEEP_MS = 10 * 60 * 1000;
 
 // Express 5 hands startup errors (e.g. "port already in use") to this
 // callback instead of throwing. Ignoring `err` made a failed start print
@@ -32,4 +34,9 @@ app.listen(config.port, (err) => {
   // unref() so this timer never keeps the process alive on its own.
   sentiment.scorePending();
   setInterval(() => sentiment.scorePending(), SENTIMENT_SWEEP_MS).unref();
+
+  // Phase 9: due-soon and overdue reminders. Each is sent once per plan and
+  // due date (event keys), so running often never repeats one.
+  sendDueReminders();
+  setInterval(() => sendDueReminders(), REMINDER_SWEEP_MS).unref();
 });

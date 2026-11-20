@@ -21,6 +21,7 @@ const db = require('./index');
 const { createSetupToken, expirySql, expiresHours } = require('../utils/setupToken');
 const materialFiles = require('../services/materialFiles');
 const sopFiles = require('../services/sopFiles');
+const notifications = require('../services/notifications');
 
 const SEED_PASSWORD = process.env.SEED_PASSWORD || 'RJtraining#2026';
 const BCRYPT_ROUNDS = 12;
@@ -221,16 +222,39 @@ async function main() {
         [depts[dept], name, before, after]);
     }
 
-    // ---- Notifications ------------------------------------------------
+    // ---- Notifications (Phase 9) ------------------------------------
+    // Same wording, links and event keys as services/notifications.js, so
+    // the reminder job does not send Yousef's overdue reminder a second time.
+    const { rows: dueRows } = await client.query(
+      "SELECT plan_name, to_char(end_date, 'YYYY-MM-DD') AS due FROM training_plans");
+    const due = Object.fromEntries(dueRows.map(r => [r.plan_name, r.due]));
+    const myPlan = notifications.links.myPlan;
+    const day = notifications.formatDay;
     const notes = [
-      [trainee,  'You have been assigned "Customer Service Excellence".', false],
-      [trainee,  '"In-Flight First Aid" is 60% complete — keep going.',   false],
-      [trainee2, 'Congratulations! You completed "Customer Service Excellence".', true],
-      [trainer,  'Lina Saleh submitted feedback on "Managing Flight Disruptions".', false],
+      // [user, message, isRead, hoursAgo, link, eventKey]
+      [trainee, 'Well done! You completed every course in "Aviation Security Refresher".', true, 24 * 30,
+        myPlan(planIds['Aviation Security Refresher']), `plan-completed:${planIds['Aviation Security Refresher']}`],
+      [trainee, `You have been assigned "Customer Service Excellence". It is due on ${day(due['Customer Service Excellence'])}.`,
+        true, 24 * 20, myPlan(planIds['Customer Service Excellence']), null],
+      [trainee, `You have been assigned "Ground Handling Fundamentals". It is due on ${day(due['Ground Handling Fundamentals'])}.`,
+        false, 24 * 2, myPlan(planIds['Ground Handling Fundamentals']), null],
+      [trainee2, 'Well done! You completed every course in "Customer Service Excellence".', true, 24 * 3,
+        myPlan(planIds['Customer Service Excellence']), `plan-completed:${planIds['Customer Service Excellence']}`],
+      [trainer, 'Lina Saleh completed "Customer Service Excellence".', false, 24 * 3,
+        notifications.links.plan(planIds['Customer Service Excellence']),
+        `trainee-completed:${planIds['Customer Service Excellence']}:${trainee2}`],
+      [trainer, 'Lina Saleh rated "Managing Flight Disruptions" 2 out of 5 stars.', false, 26,
+        notifications.links.plan(planIds['Customer Service Excellence']),
+        `low-rating:${courseIds['Customer Service Excellence'][1]}:${trainee2}:2`],
+      [trainee3, `"Aviation Security Refresher" is overdue. It was due on ${day(due['Aviation Security Refresher'])}.`,
+        false, 24 * 20, myPlan(planIds['Aviation Security Refresher']),
+        `plan-overdue:${planIds['Aviation Security Refresher']}:${due['Aviation Security Refresher']}`],
     ];
-    for (const row of notes) {
+    for (const [userId, message, isRead, hours, link, eventKey] of notes) {
       await client.query(
-        `INSERT INTO notifications (user_id, message, is_read) VALUES ($1, $2, $3)`, row);
+        `INSERT INTO notifications (user_id, message, is_read, created_at, link, event_key)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [userId, message, isRead, new Date(Date.now() - hours * 3600000), link, eventKey]);
     }
 
     // ---- Audit log (FR2) ----------------------------------------------

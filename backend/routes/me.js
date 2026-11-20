@@ -21,6 +21,7 @@ const materialFiles = require('../services/materialFiles');
 const { traineeProgress, syncAssignmentStatus } = require('../services/progress');
 const { recommendationsFor } = require('../services/recommendations');
 const sentiment = require('../services/sentiment');
+const notifications = require('../services/notifications');
 const { requireUuid } = require('../utils/validate');
 
 const router = express.Router();
@@ -197,6 +198,10 @@ router.put('/courses/:id/feedback', async (req, res) => {
                      sentiment_score = CASE WHEN feedback.comment IS DISTINCT FROM EXCLUDED.comment
                                             THEN NULL ELSE feedback.sentiment_score END`,
       [req.user.id, id, rating, comment]);
+    // Phase 9: a 1–2 star rating is flagged to the plan's trainer (no comment text).
+    await notifications.feedbackSaved(client, {
+      traineeName: req.user.name, traineeId: req.user.id, courseId: id, rating,
+    });
   });
 
   // Phase 7: score the new comment in the background. The response does not

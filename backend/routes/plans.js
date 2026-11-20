@@ -19,6 +19,7 @@ const db = require('../db');
 const HttpError = require('../utils/httpError');
 const { authenticate, authorize } = require('../middleware/auth');
 const audit = require('../services/audit');
+const notifications = require('../services/notifications');
 const materialFiles = require('../services/materialFiles');
 const { toCourseDto, findCoursesByPlan } = require('../services/courses');
 const { PLAN_SELECT, toPlanDto, findPlanById, lockPlan } = require('../services/plans');
@@ -339,6 +340,8 @@ router.post('/:id/assignments', async (req, res) => {
        RETURNING trainee_id`,
       [id, trainees.map(t => t.user_id)]);
     const newIds = new Set(inserted.map(r => r.trainee_id));
+    // Phase 9: each newly assigned trainee is told (not the ones skipped).
+    for (const traineeId of newIds) await notifications.planAssigned(client, { traineeId, plan });
     // Someone re-assigned a plan they had already finished keeps "completed".
     for (const traineeId of newIds) await syncAssignmentStatus(client, id, traineeId);
 

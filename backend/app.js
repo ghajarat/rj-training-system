@@ -18,6 +18,7 @@ const chatRoutes = require('./routes/chat');
 const analyticsRoutes = require('./routes/analytics');
 const reportRoutes = require('./routes/reports');
 const systemRoutes = require('./routes/system');
+const notificationRoutes = require('./routes/notifications');
 
 const app = express();
 
@@ -44,6 +45,7 @@ app.use('/api/chat', chatRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/system', systemRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Unknown API route
 app.use('/api', (req, res, next) => {
