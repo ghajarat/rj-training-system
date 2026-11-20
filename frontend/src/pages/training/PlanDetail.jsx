@@ -197,7 +197,7 @@ export default function PlanDetail() {
               {courses.map((course, index) => {
                 const info = MATERIAL_INFO[materialType(course)];
                 const menuItems = [{ label: 'Edit course', icon: 'edit', onSelect: () => setDialog({ type: 'editCourse', course }) }];
-                if (course.material && course.material.type !== 'link') {
+                if (course.material && !['link', 'lesson'].includes(course.material.type)) {
                   menuItems.push({ label: 'Download material', icon: 'download', onSelect: () => download(course) });
                 }
                 menuItems.push({ label: 'Delete', icon: 'trash', tone: 'danger', onSelect: () => setDialog({ type: 'deleteCourse', course }) });

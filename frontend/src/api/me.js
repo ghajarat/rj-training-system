@@ -23,3 +23,18 @@ export const saveFeedback = (courseId, { rating, comment }) => api
 
 // FR4: only works for courses in my assigned plans (checked by the server).
 export const downloadMyMaterial = (course) => downloadMaterial(course, `/me/courses/${course.id}/material`);
+
+// ---------- Phase 11: lessons and quizzes ----------
+// The lesson itself is read with useFetch(`/me/courses/${id}/lesson`).
+
+// 0 = opened (marks the course started), 1..3 = sections read. The server
+// never lowers progress, so re-reading an early section is safe.
+export const setLessonProgress = (courseId, sectionsRead) => api
+  .put(`/me/courses/${courseId}/lesson-progress`, { sectionsRead })
+  .then((r) => r.data);
+
+// One option index per question, in order. Marked on the server; the
+// answer is { result, summary, plans }.
+export const submitQuiz = (courseId, answers) => api
+  .post(`/me/courses/${courseId}/quiz`, { answers })
+  .then((r) => r.data);

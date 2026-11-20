@@ -15,6 +15,7 @@ import Modal from '../../components/Modal';
 import StarRating from '../../components/StarRating';
 import Textarea from '../../components/Textarea';
 import { formatDate, formatDay, formatMinutes } from '../../utils/format';
+import LessonReader from './LessonReader';
 import { COURSE_STATUS, MATERIAL_INFO, PROGRESS_STEP_LABELS, materialType } from './trainingOptions';
 
 export default function CourseModal({ course, onClose, onUpdate }) {
@@ -65,7 +66,7 @@ export default function CourseModal({ course, onClose, onUpdate }) {
   return (
     <Modal
       open
-      size="md"
+      size={type === 'lesson' ? 'lg' : 'md'}
       title={course.name}
       description={`${course.planName} · Course ${course.position} of ${course.planCourseCount}`}
       onClose={onClose}
@@ -85,6 +86,14 @@ export default function CourseModal({ course, onClose, onUpdate }) {
 
         {error && <p className="inline-error" role="alert">{error}</p>}
 
+        {/* Phase 11: a lesson is read here and completed by its quiz, so it
+            replaces the material and manual progress sections. */}
+        {type === 'lesson' ? (
+          <section className="course-modal__section" aria-labelledby="course-lesson">
+            <h3 id="course-lesson" className="course-modal__heading">Lesson</h3>
+            <LessonReader course={course} onUpdate={onUpdate} />
+          </section>
+        ) : (<>
         <section className="course-modal__section" aria-labelledby="course-material">
           <h3 id="course-material" className="course-modal__heading">Material</h3>
           {type === 'none' && (
@@ -128,6 +137,7 @@ export default function CourseModal({ course, onClose, onUpdate }) {
               : 'Opening the material marks the course as started.'}
           </p>
         </section>
+        </>)}
 
         <section className="course-modal__section" aria-labelledby="course-feedback">
           <h3 id="course-feedback" className="course-modal__heading">Your feedback</h3>

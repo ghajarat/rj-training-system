@@ -12,6 +12,8 @@
 // User Management screen shows every status (Phase 4a), plus audit rows.
 // Phase 4b: courses are ordered (sequence_order), one links to a web page,
 // one has a small demo PDF in uploads/materials/, and one plan is overdue.
+// Phase 11: three courses are lessons read in the app, with a quiz
+// (backend/content/lessons/).
 require('dotenv').config();
 const crypto = require('crypto');
 const fs = require('fs');
@@ -22,6 +24,7 @@ const { createSetupToken, expirySql, expiresHours } = require('../utils/setupTok
 const materialFiles = require('../services/materialFiles');
 const sopFiles = require('../services/sopFiles');
 const notifications = require('../services/notifications');
+const lessons = require('../services/lessons');
 
 const SEED_PASSWORD = process.env.SEED_PASSWORD || 'RJtraining#2026';
 const BCRYPT_ROUNDS = 12;
@@ -170,6 +173,19 @@ async function main() {
       [materialFiles.toMaterialUrl(pdfName), courseIds['Cabin Safety Recurrent 2026'][0]]);
     await client.query('UPDATE courses SET material_url = $1 WHERE course_id = $2',
       ['https://www.iata.org/en/publications/dgr/', courseIds['Cabin Safety Recurrent 2026'][3]]);
+
+    // Phase 11: lessons with a quiz. Seeded progress is kept as it was
+    // (e.g. 60 %); the lesson reader resumes from it (60 % = 2 sections read).
+    const lessonCourses = [
+      ['in-flight-first-aid',          courseIds['Cabin Safety Recurrent 2026'][2]],
+      ['rj-service-standards',         courseIds['Customer Service Excellence'][0]],
+      ['managing-flight-disruptions',  courseIds['Customer Service Excellence'][1]],
+    ];
+    for (const [slug, courseId] of lessonCourses) {
+      if (!lessons.find(lessons.toLessonUrl(slug))) throw new Error(`Lesson file missing: ${slug}.json`);
+      await client.query('UPDATE courses SET material_url = $1 WHERE course_id = $2',
+        [lessons.toLessonUrl(slug), courseId]);
+    }
 
     // ---- Assignments + progress ---------------------------------------
     const assign = async (traineeId, planName, completions) => {

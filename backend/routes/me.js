@@ -5,6 +5,9 @@
 //   PUT /api/me/courses/:id/progress        { completionPct }                      FR5
 //   PUT /api/me/courses/:id/feedback        { rating, comment? }                   FR6
 //   GET /api/me/recommendations             suggested courses for the dashboard    Phase 6
+//   GET  /api/me/courses/:id/lesson         a lesson's sections + quiz questions   Phase 11
+//   PUT  /api/me/courses/:id/lesson-progress { sectionsRead }                      Phase 11
+//   POST /api/me/courses/:id/quiz           { answers } → marked on the server     Phase 11
 //
 // "Only my own data" is structural: the trainee is ALWAYS req.user.id (set by
 // authenticate from the verified token and the database). No route reads a
@@ -22,6 +25,7 @@ const { traineeProgress, syncAssignmentStatus } = require('../services/progress'
 const { recommendationsFor } = require('../services/recommendations');
 const sentiment = require('../services/sentiment');
 const notifications = require('../services/notifications');
+const lessons = require('../services/lessons');
 const { requireUuid } = require('../utils/validate');
 
 const router = express.Router();
@@ -155,6 +159,12 @@ router.put('/courses/:id/progress', async (req, res) => {
 
   await db.transaction(async (client) => {
     const course = await findMyCourse(client, req.user.id, id, { lockPlan: true });
+    // Phase 11: a lesson's progress follows the reading and the quiz, so it
+    // cannot be set by hand (otherwise "Completed" would skip the quiz).
+    if (lessons.isLesson(course.material_url)) {
+      throw new HttpError(409, 'LESSON_COURSE',
+        'This course is a lesson: your progress moves as you read it, and it is completed by passing its quiz.');
+    }
     // One row per (trainee, course): uq_progress_trainee_course.
     await client.query(
       `INSERT INTO progress (trainee_id, course_id, completion_pct, last_accessed)
@@ -166,6 +176,111 @@ router.put('/courses/:id/progress', async (req, res) => {
   });
 
   res.json(await myTraining(req.user.id));
+});
+
+// ---------------------------------------------------------------------
+// Phase 11: lessons and quizzes (services/lessons.js)
+// ---------------------------------------------------------------------
+
+// The lesson behind one of my courses, or 404 if the course is mine but is
+// not a lesson (a file, a link or no material).
+function lessonOf(course) {
+  const lesson = lessons.find(course.material_url);
+  if (!lesson) throw new HttpError(404, 'NO_LESSON', 'This course has no lesson to read in the app.');
+  return lesson;
+}
+
+async function myCompletion(queryable, traineeId, courseId) {
+  const { rows } = await queryable.query(
+    'SELECT completion_pct FROM progress WHERE trainee_id = $1 AND course_id = $2',
+    [traineeId, courseId]);
+  return rows[0] ? rows[0].completion_pct : null;   // null = never opened
+}
+
+// GET /api/me/courses/:id/lesson
+//   → { lesson: { title, notice, passMark, sections, questions: [{ id, text, options }] },
+//       sectionsRead, completionPct, passed }
+// The correct answers are NOT in the response (lessons.forTrainee).
+router.get('/courses/:id/lesson', async (req, res) => {
+  const id = requireUuid(req.params.id, 'course id');
+  const course = await findMyCourse(db, req.user.id, id);
+  const lesson = lessonOf(course);
+  const pct = await myCompletion(db, req.user.id, id);
+  res.json({
+    lesson: lessons.forTrainee(lesson),
+    sectionsRead: lessons.sectionsReadFor(pct),
+    completionPct: pct ?? 0,
+    passed: pct === 100,
+  });
+});
+
+// PUT /api/me/courses/:id/lesson-progress   { sectionsRead: 0..3 }
+//   → { summary, plans }
+// 0 = opened (marks the course started), 1..3 = sections read (25/50/75 %).
+// Progress never goes down here: re-reading section 1 of a lesson I have
+// finished keeps my 75 % (or 100 % once the quiz is passed).
+router.put('/courses/:id/lesson-progress', async (req, res) => {
+  const id = requireUuid(req.params.id, 'course id');
+  const raw = (req.body || {}).sectionsRead;
+  const sectionsRead = Number(raw);
+  if (raw === null || raw === '' || !Number.isInteger(sectionsRead)
+      || sectionsRead < 0 || sectionsRead > lessons.SECTION_COUNT) {
+    throw new HttpError(400, 'VALIDATION', `sectionsRead must be a whole number from 0 to ${lessons.SECTION_COUNT}.`);
+  }
+
+  await db.transaction(async (client) => {
+    const course = await findMyCourse(client, req.user.id, id, { lockPlan: true });
+    lessonOf(course);
+    await client.query(
+      `INSERT INTO progress (trainee_id, course_id, completion_pct, last_accessed)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (trainee_id, course_id)
+       DO UPDATE SET completion_pct = GREATEST(progress.completion_pct, EXCLUDED.completion_pct),
+                     last_accessed = NOW()`,
+      [req.user.id, id, lessons.pctForSections(sectionsRead)]);
+    await syncAssignmentStatus(client, course.plan_id, req.user.id);
+  });
+
+  res.json(await myTraining(req.user.id));
+});
+
+// POST /api/me/courses/:id/quiz   { answers: [optionIndex, ...] }  (one per question, in order)
+//   → { result: { score, total, passMark, passed, results }, summary, plans }
+// Opens once every section is read (75 %). A pass sets the course to 100 %.
+// A fail changes nothing; the trainee can re-read and try again as often as
+// they like. Attempts are not stored (no table for them in GP1).
+router.post('/courses/:id/quiz', async (req, res) => {
+  const id = requireUuid(req.params.id, 'course id');
+  const answers = (req.body || {}).answers;
+
+  let result;
+  await db.transaction(async (client) => {
+    const course = await findMyCourse(client, req.user.id, id, { lockPlan: true });
+    const lesson = lessonOf(course);
+
+    const qs = lesson.questions;
+    if (!Array.isArray(answers) || answers.length !== qs.length
+        || !answers.every((a, i) => Number.isInteger(a) && a >= 0 && a < qs[i].options.length)) {
+      throw new HttpError(400, 'VALIDATION', `Please answer all ${qs.length} questions before submitting.`);
+    }
+
+    const pct = await myCompletion(client, req.user.id, id);
+    if ((pct ?? 0) < lessons.QUIZ_UNLOCK_PCT) {
+      throw new HttpError(409, 'LESSON_NOT_FINISHED', 'Read every section of the lesson before taking the quiz.');
+    }
+
+    result = lessons.grade(lesson, answers);
+    if (result.passed && pct !== 100) {
+      await client.query(
+        `UPDATE progress SET completion_pct = 100, last_accessed = NOW()
+          WHERE trainee_id = $1 AND course_id = $2`,
+        [req.user.id, id]);
+      // May finish the plan: updates plan_assignments and sends the Phase 9 notifications.
+      await syncAssignmentStatus(client, course.plan_id, req.user.id);
+    }
+  });
+
+  res.json({ result, ...(await myTraining(req.user.id)) });
 });
 
 // PUT /api/me/courses/:id/feedback   { rating: 1..5, comment? }

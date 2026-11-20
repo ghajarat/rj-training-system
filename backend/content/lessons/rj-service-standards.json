@@ -1,0 +1,109 @@
+{
+  "slug": "rj-service-standards",
+  "title": "RJ Service Standards",
+  "notice": "Demo material written for the RJ Training System project. It is fictional and is not an official Royal Jordanian procedure.",
+  "passMark": 4,
+  "sections": [
+    {
+      "heading": "1. What our service stands for",
+      "paragraphs": [
+        "Passengers remember how they were made to feel more than anything else about a flight. Our service standards describe the behaviour every passenger should meet, from the check-in counter to the arrival gate, whoever they speak to.",
+        "The standards rest on three ideas: be warm, be reliable and take ownership. Warm means a genuine greeting and using the passenger's name when you know it. Reliable means doing what you said you would do, when you said you would do it. Ownership means that the first person a passenger asks for help stays responsible until the problem is solved or properly handed over."
+      ],
+      "bullets": [
+        "Greet every passenger within a few seconds of eye contact.",
+        "Use the passenger's name at least once when it is available.",
+        "Never say \"that's not my department\"; find the person who can help and introduce them.",
+        "Close every conversation by checking: \"Is there anything else I can help you with?\""
+      ]
+    },
+    {
+      "heading": "2. Communicating with passengers",
+      "paragraphs": [
+        "Clear, calm communication prevents most complaints. Speak simply, avoid internal jargon such as \"pax\" or \"misconnect\", and confirm that the passenger has understood. When the news is bad, give it early and honestly, together with what will happen next.",
+        "Body language matters as much as words. Face the passenger, keep an open posture and avoid looking at a screen while they are talking. On board, crouch to the passenger's eye level for longer conversations rather than talking down from the aisle."
+      ],
+      "bullets": [
+        "Listen first, without interrupting, then summarise what you heard.",
+        "Give information in small pieces: what happened, what it means for them, what happens next.",
+        "Offer choices where you can; people feel more in control when they choose.",
+        "Promise only what you can deliver."
+      ]
+    },
+    {
+      "heading": "3. Passengers who need extra help",
+      "paragraphs": [
+        "Some passengers need more support: families with small children, older passengers, unaccompanied minors and passengers with reduced mobility. Their needs are usually known before the flight, so read the special service list during the briefing and plan who will help whom.",
+        "Always ask before helping. A passenger with reduced mobility knows best how to be assisted, and assumptions can be both unsafe and hurtful. Unaccompanied minors must be handed over only to the adult named on their documents, after checking identification."
+      ],
+      "bullets": [
+        "Read the special service list at every pre-flight briefing.",
+        "Ask \"How can I best help you?\" before giving physical assistance.",
+        "Unaccompanied minors: hand over only to the named adult, after an ID check.",
+        "Record any service failure for a passenger with special needs so it can be followed up."
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "text": "What are the three ideas behind the service standards?",
+      "options": [
+        "Fast, cheap and quiet",
+        "Warm, reliable and take ownership",
+        "Formal, strict and efficient",
+        "Friendly, flexible and funny"
+      ],
+      "answer": 1,
+      "explanation": "The standards rest on being warm, being reliable and taking ownership."
+    },
+    {
+      "id": "q2",
+      "text": "A passenger asks you about a problem another department handles. What should you do?",
+      "options": [
+        "Tell them it is not your department",
+        "Give them a phone number and move on",
+        "Find the person who can help and introduce them",
+        "Ask them to write an email"
+      ],
+      "answer": 2,
+      "explanation": "Ownership: the first person asked stays responsible until the problem is properly handed over."
+    },
+    {
+      "id": "q3",
+      "text": "How should bad news be given to a passenger?",
+      "options": [
+        "Early and honestly, with what will happen next",
+        "Only when they ask",
+        "Using internal terms so it sounds official",
+        "By leaving it to the flight deck"
+      ],
+      "answer": 0,
+      "explanation": "Bad news is given early and honestly, together with the next steps."
+    },
+    {
+      "id": "q4",
+      "text": "Before physically helping a passenger with reduced mobility, you should:",
+      "options": [
+        "Take their arm and guide them",
+        "Ask how you can best help them",
+        "Call the ground staff",
+        "Wait for them to ask"
+      ],
+      "answer": 1,
+      "explanation": "Always ask first; the passenger knows best how to be assisted."
+    },
+    {
+      "id": "q5",
+      "text": "To whom can an unaccompanied minor be handed over on arrival?",
+      "options": [
+        "Any adult who says they are family",
+        "The ground staff at the gate, without checks",
+        "Only the adult named on their documents, after an ID check",
+        "Anyone with a boarding pass"
+      ],
+      "answer": 2,
+      "explanation": "Only the named adult, and only after checking identification."
+    }
+  ]
+}

@@ -39,6 +39,15 @@
 .material-card__cover--mp4  { background: linear-gradient(135deg, var(--color-accent), var(--color-accent-strong)); }
 .material-card__cover--link { background: linear-gradient(135deg, var(--color-hero-start), var(--color-primary)); }
 .material-card__cover--none { background: var(--color-neutral-soft); color: var(--color-text-muted); }
+/* Phase 11 */
+.material-card__cover--lesson { background: linear-gradient(135deg, var(--color-accent-strong), var(--color-hero-mid)); }
+
+.material-card__lesson-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-sm);
+}
 
 .material-card__icon {
   color: var(--color-accent-line);

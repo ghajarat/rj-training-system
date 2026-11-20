@@ -1,0 +1,109 @@
+{
+  "slug": "managing-flight-disruptions",
+  "title": "Managing Flight Disruptions",
+  "notice": "Demo material written for the RJ Training System project. It is fictional and is not an official Royal Jordanian procedure.",
+  "passMark": 4,
+  "sections": [
+    {
+      "heading": "1. Why disruptions happen",
+      "paragraphs": [
+        "Delays, cancellations and diversions are part of airline operations. Weather, air traffic control restrictions, technical faults and late incoming aircraft are the most common causes. Most of them are outside the control of the staff the passenger is talking to, but the way we handle them is fully within our control.",
+        "A disruption becomes a bad experience when passengers feel ignored or uninformed. Research across the industry shows that passengers accept a delay far more easily when they are told the reason, kept updated and offered help without having to ask for it."
+      ],
+      "bullets": [
+        "Weather and air traffic control restrictions cause most delays.",
+        "Technical faults are resolved by engineering; never guess a repair time.",
+        "A late incoming aircraft can delay several flights in a row.",
+        "Information and care matter more to passengers than the length of the delay."
+      ]
+    },
+    {
+      "heading": "2. Keeping passengers informed",
+      "paragraphs": [
+        "Give the first update as soon as a delay is confirmed, even if you do not yet know the new departure time. Say what you know, what you do not know, and when the next update will be. Then keep that promise: if the next update is due at 14:30, give it at 14:30, even if nothing has changed.",
+        "Use every channel available: gate announcements, the information screens and, when the system sends them, text messages. Make sure the gate team and the cabin crew are giving the same message; mixed messages destroy trust faster than the delay itself."
+      ],
+      "bullets": [
+        "First update as soon as the delay is confirmed.",
+        "Always give the time of the next update, and keep to it.",
+        "Never guess a departure time you cannot support.",
+        "Agree one message across the gate, the cabin and the call centre."
+      ]
+    },
+    {
+      "heading": "3. Care, rebooking and difficult conversations",
+      "paragraphs": [
+        "As a delay grows, passengers become entitled to care such as refreshments, meals and, for overnight delays, hotel accommodation. Offer it proactively once the thresholds in the disruption policy are reached; do not wait for passengers to demand it. Prioritise passengers with onward connections, families with small children and passengers with reduced mobility.",
+        "Some passengers will be angry. Stay calm, let them finish speaking, acknowledge the inconvenience and focus on what you can do now. If a passenger becomes abusive or threatening, stay polite, keep a safe distance and call your supervisor or security. Your safety comes first."
+      ],
+      "bullets": [
+        "Offer care proactively once policy thresholds are reached.",
+        "Rebook passengers with tight connections first.",
+        "Acknowledge feelings, then move to solutions.",
+        "Abusive or threatening behaviour: keep your distance and call a supervisor or security."
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "text": "When should the first update be given to passengers about a delay?",
+      "options": [
+        "Only once the new departure time is known",
+        "As soon as the delay is confirmed",
+        "After one hour",
+        "When passengers start asking"
+      ],
+      "answer": 1,
+      "explanation": "Give the first update as soon as the delay is confirmed, even without a new time."
+    },
+    {
+      "id": "q2",
+      "text": "What should every update include?",
+      "options": [
+        "A guessed departure time",
+        "An apology only",
+        "The time of the next update",
+        "The name of the engineer"
+      ],
+      "answer": 2,
+      "explanation": "Always say when the next update will be, and keep to it."
+    },
+    {
+      "id": "q3",
+      "text": "What matters most to passengers during a disruption?",
+      "options": [
+        "The exact technical reason",
+        "Being informed and offered help",
+        "Free upgrades",
+        "Talking to the captain"
+      ],
+      "answer": 1,
+      "explanation": "Passengers accept delays more easily when they are kept informed and offered care."
+    },
+    {
+      "id": "q4",
+      "text": "Which passengers should be rebooked first?",
+      "options": [
+        "Those who complain loudest",
+        "Those with tight onward connections",
+        "Those seated at the front",
+        "Those travelling alone"
+      ],
+      "answer": 1,
+      "explanation": "Passengers with tight connections are prioritised, along with families and passengers with reduced mobility."
+    },
+    {
+      "id": "q5",
+      "text": "A passenger becomes threatening at the gate. What should you do?",
+      "options": [
+        "Argue back firmly",
+        "Ignore them",
+        "Stay polite, keep a safe distance and call a supervisor or security",
+        "Offer a refund to calm them down"
+      ],
+      "answer": 2,
+      "explanation": "Your safety comes first: keep your distance and get help."
+    }
+  ]
+}

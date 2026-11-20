@@ -8,12 +8,14 @@
 //   NULL                    no material yet
 //   "https://..."           a web link
 //   "upload:<uuid>.<ext>"   a file stored here
+//   "lesson:<slug>"         a lesson read in the app (Phase 11, services/lessons.js)
 //
 // The type shown in the UI (pdf, docx, pptx, mp4, link) is derived from that
 // value, so no extra column is needed.
 const fs = require('fs');
 const path = require('path');
 const HttpError = require('../utils/httpError');
+const lessons = require('./lessons');
 
 const MATERIALS_DIR = path.join(__dirname, '..', 'uploads', 'materials');
 const STORED_PREFIX = 'upload:';
@@ -79,6 +81,8 @@ function describe(materialUrl) {
     const ext = path.extname(materialUrl).slice(1);
     return { type: ext, label: FILE_TYPES[ext]?.label || ext.toUpperCase(), url: null };
   }
+  // Phase 11: read in the app through GET /api/me/courses/:id/lesson.
+  if (lessons.isLesson(materialUrl)) return { type: 'lesson', label: 'Lesson', url: null };
   return { type: 'link', label: 'Web link', url: materialUrl };
 }
 
@@ -111,9 +115,10 @@ function downloadName(courseName, ext) {
 async function sendCourseFile(res, { course_name: courseName, material_url: materialUrl }) {
   const filePath = pathFor(materialUrl);
   if (!filePath) {
-    throw new HttpError(404, 'NO_FILE', materialUrl
-      ? 'This course links to a web page, not an uploaded file.'
-      : 'This course has no material yet.');
+    let message = 'This course has no material yet.';
+    if (lessons.isLesson(materialUrl)) message = 'This course is a lesson read in the app, not a file.';
+    else if (materialUrl) message = 'This course links to a web page, not an uploaded file.';
+    throw new HttpError(404, 'NO_FILE', message);
   }
   try {
     await fs.promises.access(filePath);

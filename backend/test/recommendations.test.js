@@ -236,8 +236,13 @@ test('API: the LLM is asked once, and again only when progress changes (FR18)', 
   await get('trainee@rj.com');
   assert.equal(generate.mock.callCount(), 1);
 
-  const res = await request(app).put(`/api/me/courses/${first.courseId}/progress`)
-    .set({ Authorization: `Bearer ${tokens['trainee@rj.com']}` }).send({ completionPct: 75 });
+  // Phase 11: a lesson course's progress moves by reading, not by hand.
+  const { rows: [c] } = await db.query('SELECT material_url FROM courses WHERE course_id = $1', [first.courseId]);
+  const isLesson = require('../services/lessons').isLesson(c.material_url);
+  const res = await request(app)
+    .put(`/api/me/courses/${first.courseId}/${isLesson ? 'lesson-progress' : 'progress'}`)
+    .set({ Authorization: `Bearer ${tokens['trainee@rj.com']}` })
+    .send(isLesson ? { sectionsRead: 3 } : { completionPct: 75 });
   assert.equal(res.status, 200);
   await get('trainee@rj.com');
   assert.equal(generate.mock.callCount(), 2);

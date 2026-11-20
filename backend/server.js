@@ -13,6 +13,11 @@ const app = require('./app');
 const ingest = require('./services/rag/ingest');
 const sentiment = require('./services/sentiment');
 const { sendDueReminders } = require('./services/notificationReminders');
+const lessons = require('./services/lessons');
+
+// Phase 11: read and check every lesson file now, so a mistake in the
+// content stops the server here instead of failing for a trainee later.
+console.log(`Lessons loaded: ${lessons.all().size}`);
 
 const SENTIMENT_SWEEP_MS = 10 * 60 * 1000;
 const REMINDER_SWEEP_MS = 10 * 60 * 1000;
