@@ -64,10 +64,12 @@ const CARDS = [
     key: 'sopIndex',
     title: 'SOP index (AI Assistant)',
     facts: (c) => [
+      ['Documents', c.total],
       ['Ready', c.ready],
       ['Indexing', c.processing],
       ['Failed', c.failed],
       ['Searchable passages', c.passages?.toLocaleString()],
+      ['Last upload', c.total > 0 && (c.lastUploadAt ? formatDateTime(c.lastUploadAt) : '—')],
     ],
     extra: (c) => c.failedDocuments?.length > 0 && (
       <ul className="health-card__list">
@@ -124,6 +126,13 @@ const CARDS = [
       ['Node.js', c.nodeVersion],
       ['Memory', c.memoryMb != null && `${c.memoryMb} MB`],
       ['Environment', c.environment],
+      // Phase 12: measured since the server started (in memory)
+      ['API response p50 / p95', c.apiLatencyMs?.samples > 0
+        ? `${c.apiLatencyMs.p50} ms / ${c.apiLatencyMs.p95} ms` : c.apiLatencyMs && 'No requests yet'],
+      ['Active users', c.activeUsers != null && `${c.activeUsers} (last ${c.activeWindowMinutes} min)`],
+      ['Most active at once', c.peakActiveUsers],
+      ['Requests served', c.requests?.toLocaleString()],
+      ['Server errors (5xx)', c.serverErrors],
     ],
   },
 ];

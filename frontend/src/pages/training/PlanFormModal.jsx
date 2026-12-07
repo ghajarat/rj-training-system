@@ -62,7 +62,7 @@ export default function PlanFormModal({ plan, onClose, onSaved }) {
     <Modal
       open
       title={editing ? 'Edit plan details' : 'New training plan'}
-      description={editing ? undefined : 'After creating the plan you can add its courses and assign trainees.'}
+      description={editing ? undefined : 'The plan starts as a draft: add its courses, publish it, then assign trainees.'}
       onClose={onClose}
       busy={saving}
       footer={(

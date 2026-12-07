@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import api, { SESSION_EXPIRED_EVENT } from '../api/client';
 import { getToken, setToken, clearToken } from './tokenStorage';
+import { markActive } from './useIdleLogout';
 import { AuthContext } from './useAuth';
 
 export function AuthProvider({ children }) {
@@ -49,16 +50,20 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (email, password, remember) => {
     const { data } = await api.post('/auth/login', { email, password });
     setToken(data.token, remember);
+    markActive();   // NFR08: the inactivity timer starts now
     setUser(data.user);
     setStatus('authenticated');
     setNotice(null);
     return data.user;
   }, []);
 
-  const logout = useCallback(() => {
+  // notice (optional): shown on the Sign-In screen, e.g. after the
+  // automatic sign-out for inactivity (NFR08).
+  const logout = useCallback((reason) => {
     clearToken();
     setUser(null);
     setStatus('anonymous');
+    setNotice(typeof reason === 'string' ? reason : null);
   }, []);
 
   const clearNotice = useCallback(() => setNotice(null), []);

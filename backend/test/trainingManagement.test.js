@@ -395,6 +395,14 @@ test('assign plans (FR8)', async (t) => {
   const trainer = as('trainer@rj.com');
   const url = () => `/api/plans/${plans.crm}/assignments`;
 
+  // Phase 12: a new plan is a draft; it must be published before assigning.
+  await t.test('a draft cannot be assigned until it is published', async () => {
+    const draft = await trainer.post(url(), { traineeIds: [ids['trainee@rj.com']] });
+    assert.equal(draft.status, 409);
+    assert.equal(draft.body.error.code, 'PLAN_NOT_PUBLISHED');
+    assert.equal((await trainer.post(`/api/plans/${plans.crm}/publish`)).status, 200);
+  });
+
   await t.test('assign individual trainees', async () => {
     const before = await auditCount('PLAN_ASSIGNED');
     const res = await trainer.post(url(), { traineeIds: [ids['trainee@rj.com'], ids['trainee2@rj.com']] });

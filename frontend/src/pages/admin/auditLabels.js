@@ -26,6 +26,9 @@ export const ACTION_INFO = {
   REPORT_EXPORTED:   { label: 'Exported report',    tone: 'neutral' },
   // Phase 10 — Assistant log (FR20)
   ASSISTANT_LOG_VIEWED: { label: 'Viewed assistant log', tone: 'neutral' },
+  // Phase 12 — Settings, draft/published plans
+  PASSWORD_CHANGED:  { label: 'Changed password',   tone: 'success' },
+  PLAN_PUBLISHED:    { label: 'Published plan',     tone: 'success' },
 };
 
 const FIELD_LABELS = {
@@ -70,6 +73,8 @@ export function describeDetails(action, details = {}) {
     case 'PLAN_DELETED':
     case 'PLAN_UNASSIGNED':
       return details.planName || '';
+    case 'PLAN_PUBLISHED':
+      return `${details.planName}${details.courseCount ? ` · ${details.courseCount} courses` : ''}`;
     case 'PLAN_ASSIGNED':
       return `${details.planName}${details.department ? ` · via ${details.department}` : ''}`;
     case 'SOP_UPLOADED':

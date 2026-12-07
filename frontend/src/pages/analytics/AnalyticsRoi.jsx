@@ -8,9 +8,15 @@
 //   - The money figures use stated demo assumptions (backend
 //     services/roiModel.js). The "How ROI is calculated" panel shows them so
 //     every number on this page can be traced back.
+//   - Phase 12 (GP1 Fig. 33): Completion Trend (completions per week, last
+//     12 weeks) and Cost vs Outcome (one bubble per plan: cost per trainee
+//     against average completion, sized by trainees).
 // All numbers come from GET /api/analytics/roi.
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import BubbleChart from '../../components/BubbleChart';
 import Button from '../../components/Button';
+import ColumnChart from '../../components/ColumnChart';
 import Icon from '../../components/Icon';
 import StackedBar from '../../components/StackedBar';
 import StatCard from '../../components/StatCard';
@@ -18,6 +24,7 @@ import useFetch from '../../hooks/useFetch';
 import { formatChange, formatMoney, plural } from '../../utils/format';
 import PageHeader from '../PageHeader';
 import '../dashboard.css';
+import '../training/training.css';   // .tab-filter
 import './analytics.css';
 
 export default function AnalyticsRoi() {
@@ -64,6 +71,11 @@ export default function AnalyticsRoi() {
           foot={s && `${s.compliance.compliant} of ${plural(s.compliance.total, 'trainee')} with no overdue plan`} />
       </div>
 
+      <div className="analytics-grid analytics-grid--charts">
+        <CompletionTrend data={data} />
+        <CostVsOutcome data={data} />
+      </div>
+
       <div className="dashboard-grid">
         <KpiPanel data={data} />
         <SentimentByPlan data={data} />
@@ -76,6 +88,145 @@ export default function AnalyticsRoi() {
 
 function Loading({ data }) {
   return !data ? <p className="loading-text">Loading…</p> : null;
+}
+
+// 'YYYY-MM-DD' → "3 Nov"
+function shortDay(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+const MEASURES = [
+  { id: 'courses', label: 'Courses', field: 'coursesCompleted' },
+  { id: 'plans', label: 'Plans', field: 'plansCompleted' },
+];
+
+function CompletionTrend({ data }) {
+  const [measureId, setMeasureId] = useState('courses');
+  const measure = MEASURES.find((m) => m.id === measureId);
+  const weeks = data?.completionTrend;
+  const total = (field) => (weeks || []).reduce((n, w) => n + w[field], 0);
+
+  return (
+    <section className="card panel" aria-labelledby="trend-title">
+      <div className="dashboard-panel__head">
+        <h2 id="trend-title" className="panel__title">
+          Completion Trend
+          {weeks && <span className="toolbar__meta">last {weeks.length} weeks</span>}
+        </h2>
+        <div className="tab-filter tab-filter--compact" role="group" aria-label="Count">
+          {MEASURES.map((m) => (
+            <button key={m.id} type="button" aria-pressed={m.id === measureId}
+              className={`tab-filter__tab ${m.id === measureId ? 'is-current' : ''}`}
+              onClick={() => setMeasureId(m.id)}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="panel__body">
+        <Loading data={data} />
+        {weeks && total('coursesCompleted') + total('plansCompleted') === 0 && (
+          <div className="empty-state">
+            <strong>No completions in the last {weeks.length} weeks</strong>
+            <span>Each finished course and plan is counted in the week it was finished.</span>
+          </div>
+        )}
+        {weeks && total('coursesCompleted') + total('plansCompleted') > 0 && (
+          <>
+            <p className="chart-summary">
+              {plural(total('coursesCompleted'), 'course')} and {plural(total('plansCompleted'), 'plan')} completed.
+              Showing {measure.label.toLowerCase()} per week.
+            </p>
+            <ColumnChart
+              label={`${measure.label} completed per week, last ${weeks.length} weeks`}
+              data={weeks.map((w) => ({
+                key: w.weekStart,
+                label: shortDay(w.weekStart),
+                value: w[measure.field],
+                title: `Week of ${shortDay(w.weekStart)}`,
+                tip: [
+                  { label: 'courses completed', value: w.coursesCompleted },
+                  { label: 'plans completed', value: w.plansCompleted },
+                ],
+              }))}
+              table={{
+                columns: ['Week starting', 'Courses completed', 'Plans completed'],
+                rows: weeks.map((w) => [shortDay(w.weekStart), w.coursesCompleted, w.plansCompleted]),
+              }}
+            />
+            <p className="panel__note">
+              A course counts in the week it reached 100%; a plan in the week its last course was finished.
+              Weeks start on Monday.
+            </p>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function CostVsOutcome({ data }) {
+  const plans = data?.costVsOutcome;
+  const currency = data?.model.currency;
+  const points = (plans || [])
+    .filter((p) => p.costPerTrainee !== null && p.avgCompletion !== null)
+    .map((p) => ({
+      key: p.planId,
+      label: p.planName,
+      x: p.costPerTrainee,
+      y: p.avgCompletion,
+      size: p.trainees,
+      tip: [
+        { label: 'per trainee', value: formatMoney(p.costPerTrainee, currency) },
+        { label: 'average completion', value: `${p.avgCompletion}%` },
+        { label: 'trainees', value: p.trainees },
+        { label: 'finished the plan', value: `${p.completedPct ?? 0}%` },
+      ],
+    }));
+
+  return (
+    <section className="card panel" aria-labelledby="cost-title">
+      <h2 id="cost-title" className="panel__title">
+        Cost vs Outcome
+        {plans && <span className="toolbar__meta">per training plan</span>}
+      </h2>
+      <div className="panel__body">
+        <Loading data={data} />
+        {plans && points.length === 0 && (
+          <div className="empty-state">
+            <strong>No plans in progress yet</strong>
+            <span>Plans that have started and have trainees appear here.</span>
+          </div>
+        )}
+        {points.length > 0 && (
+          <>
+            <BubbleChart
+              label="Cost per trainee against average completion, one bubble per training plan"
+              points={points}
+              xTitle={`cost per trainee (${currency})`}
+              yTitle="average completion"
+              sizeTitle="trainees"
+              formatY={(v) => `${v}%`}
+              yMax={100}
+              table={{
+                columns: ['Plan', 'Trainees', 'Training hours', `Cost (${currency})`, `Per trainee (${currency})`, 'Avg. completion', 'Finished', 'Avg. rating'],
+                rows: plans.map((p) => [
+                  p.planName, p.trainees, p.trainingHours, p.cost, p.costPerTrainee ?? '—',
+                  p.avgCompletion === null ? '—' : `${p.avgCompletion}%`, `${p.completedPct ?? 0}%`,
+                  p.avgRating ?? '—',
+                ]),
+              }}
+            />
+            <p className="panel__note">
+              Cost = training hours completed × {formatMoney(data.model.costPerTrainingHour, currency)} per hour
+              (demo assumption). Higher and further left is better: more completion for less money.
+            </p>
+          </>
+        )}
+      </div>
+    </section>
+  );
 }
 
 function KpiPanel({ data }) {

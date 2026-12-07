@@ -315,3 +315,22 @@
 .table--attention td:first-child {
   white-space: normal;
 }
+
+/* Phase 12: Completion Trend and Cost vs Outcome (GP1 Fig. 33) */
+.analytics-grid--charts {
+  margin: 0 0 16px;
+}
+
+.chart-summary {
+  margin: 0 0 4px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.tab-filter--compact {
+  border-bottom: 0;
+}
+
+.tab-filter--compact .tab-filter__tab {
+  padding: 4px 10px;
+}

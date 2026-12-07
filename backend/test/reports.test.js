@@ -122,18 +122,21 @@ test('reports: signed-out users and trainees are refused (FR17)', async () => {
 });
 
 test('reports: trainers and admins see the catalogue (FR17)', async () => {
+  // Phase 12: GP1 Table 31's reports; the last two are for Admins only.
+  const staff = ['cohort-progress', 'trainee-progress', 'plan-summary', 'feedback', 'knowledge-gaps', 'roi', 'ai-usage'];
+  const expected = { 'trainer@rj.com': staff, 'admin@rj.com': [...staff, 'user-activity', 'system-health'] };
   for (const email of ['trainer@rj.com', 'admin@rj.com']) {
     const res = await get('/api/reports', email);
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body.reports.map(r => r.id),
-      ['cohort-progress', 'plan-summary', 'feedback', 'roi', 'ai-usage']);
+    assert.deepEqual(res.body.reports.map(r => r.id), expected[email]);
   }
 });
 
 test('reports: every report builds with the same shape (FR17)', async () => {
-  const { body: { reports } } = await get('/api/reports', 'trainer@rj.com');
+  // The Admin's catalogue: every report, the Admin-only ones included.
+  const { body: { reports } } = await get('/api/reports', 'admin@rj.com');
   for (const r of reports) {
-    const res = await get(`/api/reports/${r.id}`, 'trainer@rj.com');
+    const res = await get(`/api/reports/${r.id}`, 'admin@rj.com');
     assert.equal(res.status, 200, r.id);
     const rep = res.body;
     assert.equal(rep.id, r.id);
@@ -290,7 +293,8 @@ test('export: PDF download is a real PDF with the report in it, and is audited (
 });
 
 test('export: PDF is the default; every report exports (FR17)', async () => {
-  for (const id of ['plan-summary', 'feedback', 'roi', 'ai-usage']) {
+  for (const id of ['trainee-progress', 'plan-summary', 'feedback', 'knowledge-gaps', 'roi', 'ai-usage',
+    'user-activity', 'system-health']) {
     const res = await get(`/api/reports/${id}/export`, 'admin@rj.com').buffer(true).parse(binary);
     assert.equal(res.status, 200, id);
     assert.equal(res.headers['content-type'], 'application/pdf', id);

@@ -10,6 +10,9 @@
 //
 // There is no design screenshot for this page; it follows the layout of the
 // other Phase 7 pages (header, filter bar, cards, tables).
+//
+// Phase 12 (GP1 Table 31): more reports, a trainee and a role filter, and the
+// catalogue says what empty dates mean for each report (periodDefaultDays).
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
@@ -27,7 +30,8 @@ import { STATUS_OPTIONS, formatCell, isNumeric, statusTone } from './reportForma
 import '../dashboard.css';
 import './reports.css';
 
-const FILTER_KEYS = ['planId', 'departmentId', 'status', 'from', 'to'];
+const FILTER_KEYS = ['planId', 'traineeId', 'departmentId', 'status', 'role', 'from', 'to'];
+const ROLE_OPTIONS = ['Trainee', 'Trainer', 'Admin'].map((r) => ({ value: r, label: r }));
 const DEFAULT_REPORT = 'cohort-progress';
 
 export default function Reports() {
@@ -167,7 +171,11 @@ function ExportButtons({ reportId, filters, disabled }) {
 function ReportFilters({ report, values, onChange, onClear, isFiltered }) {
   const has = (key) => report.filters.includes(key);
   const plans = useFetch(has('planId') ? '/plans' : null, { pageSize: 100 });
+  const trainees = useFetch(has('traineeId') ? '/trainees' : null, { pageSize: 100 });
   const departments = useFetch(has('departmentId') ? '/departments' : null);
+  const periodHint = report.periodDefaultDays
+    ? `Empty: the last ${report.periodDefaultDays} days`
+    : 'Empty: all time';
 
   return (
     <div className="filters reports-filters">
@@ -175,6 +183,13 @@ function ReportFilters({ report, values, onChange, onClear, isFiltered }) {
         <Select label="Plan" value={values.planId || ''} placeholder="All plans"
           onChange={(e) => onChange('planId', e.target.value)}
           options={(plans.data?.plans || []).map((p) => ({ value: p.id, label: p.name }))} />
+      )}
+      {has('traineeId') && (
+        <Select label="Trainee" value={values.traineeId || ''} placeholder="All trainees"
+          onChange={(e) => onChange('traineeId', e.target.value)}
+          options={(trainees.data?.trainees || []).map((t) => ({
+            value: t.id, label: t.department ? `${t.fullName} · ${t.department}` : t.fullName,
+          }))} />
       )}
       {has('departmentId') && (
         <Select label="Department" value={values.departmentId || ''} placeholder="All departments"
@@ -185,9 +200,13 @@ function ReportFilters({ report, values, onChange, onClear, isFiltered }) {
         <Select label="Status" value={values.status || ''} placeholder="Any status"
           onChange={(e) => onChange('status', e.target.value)} options={STATUS_OPTIONS} />
       )}
+      {has('role') && (
+        <Select label="Role" value={values.role || ''} placeholder="All roles"
+          onChange={(e) => onChange('role', e.target.value)} options={ROLE_OPTIONS} />
+      )}
       {has('from') && (
         <Input label="From" type="date" value={values.from || ''} max={values.to || undefined}
-          onChange={(e) => onChange('from', e.target.value)} hint="Default: last 30 days" />
+          onChange={(e) => onChange('from', e.target.value)} hint={periodHint} />
       )}
       {has('to') && (
         <Input label="To" type="date" value={values.to || ''} min={values.from || undefined}

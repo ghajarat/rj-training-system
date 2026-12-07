@@ -19,7 +19,7 @@ const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 
 // Dropped by --reset. Children first, although CASCADE makes order safe.
 const TABLES = [
-  'schema_migrations', 'audit_logs',
+  'schema_migrations', 'audit_logs', 'quiz_attempts',
   'notifications', 'kpis', 'chat_messages', 'chat_sessions', 'embeddings',
   'documents', 'feedback', 'progress', 'courses', 'plan_assignments',
   'training_plans', 'users', 'departments', 'roles',

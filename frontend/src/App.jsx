@@ -11,6 +11,7 @@
 // Phase 5: /assistant (every role), /admin/sop-library (Admin)
 // Phase 7: /trainer (Trainer Overview), /analytics (Trainer + Admin)
 // Phase 10: /admin/assistant-log (Admin, FR20)
+// Phase 12: /settings and /help (every role)
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { useAuth } from './auth/useAuth';
@@ -25,7 +26,8 @@ import AnalyticsRoi from './pages/analytics/AnalyticsRoi';
 import SetPassword from './pages/SetPassword';
 import UserManagement from './pages/admin/UserManagement';
 import AuditLog from './pages/admin/AuditLog';
-import ComingSoon from './pages/ComingSoon';
+import Settings from './pages/settings/Settings';
+import Help from './pages/help/Help';
 import TrainingMaterials from './pages/training/TrainingMaterials';
 import TrainingPlans from './pages/training/TrainingPlans';
 import PlanDetail from './pages/training/PlanDetail';
@@ -80,6 +82,8 @@ export default function App() {
                 <Route path="/materials" element={<MaterialsPage />} />
                 <Route path="/assistant" element={<AIAssistant />} />
                 <Route path="/notifications" element={<Notifications />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="/help" element={<Help />} />
               </Route>
 
               <Route element={<ProtectedRoute roles={[TRAINER, ADMIN]} />}>
@@ -89,9 +93,6 @@ export default function App() {
                 <Route path="/analytics" element={<AnalyticsRoi />} />
                 <Route path="/reports" element={<Reports />} />
               </Route>
-
-              <Route path="/help" element={<ComingSoon title="Help & Resources" />} />
-              <Route path="/settings" element={<ComingSoon title="Settings" />} />
             </Route>
           </Route>
 

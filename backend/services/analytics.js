@@ -25,11 +25,26 @@
 //                       a sign the material leaves them unsure; questions the
 //                       SOPs could not answer weigh more. No question text is
 //                       shown, only counts and the SOP sections cited.
+//                       Phase 12: a course whose lesson quiz is failed often
+//                       (at least QUIZ_GAP_MIN_ATTEMPTS attempts in the last
+//                       QUIZ_WINDOW_DAYS, QUIZ_GAP_FAIL_RATE or more failed)
+//                       is a gap too, with the question missed most often.
+//   quiz score          Phase 12: average of score / total over every quiz
+//                       attempt by active trainees (quiz_attempts, migration 006)
+//   pass rate           share of those attempts that reached the pass mark
+//   completion trend    courses that reached 100 % per week (the week of the
+//                       progress row's last change), and plans completed per
+//                       week (the week of the plan's last activity)
+//   cost vs outcome     per plan: time cost of the training done so far
+//                       (hours × COST_PER_TRAINING_HOUR; the per-trainee
+//                       platform fee is shared by all plans, so it is left
+//                       out here) against average completion and rating
 //   ROI and costs       services/roiModel.js (stated demo assumptions)
 const db = require('../db');
 const { PROGRESS_CTE, PLAN_STATS_CTE, toStatsDto } = require('./progress');
 const { POSITIVE_FROM, NEGATIVE_UPTO } = require('./sentiment');
 const roiModel = require('./roiModel');
+const lessons = require('./lessons');
 
 const AT_RISK_DAYS = 14;
 const AT_RISK_BELOW_PCT = 50;
@@ -37,6 +52,10 @@ const GAP_WINDOW_DAYS = 30;
 const GAP_MIN_TRAINEES = 2;          // one person asking is not a pattern
 const GAP_LIMIT = 5;
 const ATTENTION_LIMIT = 6;
+const QUIZ_WINDOW_DAYS = 90;          // Phase 12: quiz attempts looked at for gaps
+const QUIZ_GAP_MIN_ATTEMPTS = 3;
+const QUIZ_GAP_FAIL_RATE = 0.3;
+const TREND_WEEKS = 12;
 
 // Use after PROGRESS_CTE, with training_plans joined as tp.
 const BEHIND_SQL = `(ap.status <> 'completed' AND NOT ap.overdue
@@ -103,6 +122,23 @@ async function cohortSummary() {
   return r;
 }
 
+// Phase 12: quiz results of active trainees (all time).
+async function quizSummary() {
+  const { rows: [r] } = await db.query(
+    `SELECT COUNT(*)::int AS attempts,
+            COUNT(*) FILTER (WHERE qa.passed)::int AS passed,
+            COUNT(DISTINCT qa.trainee_id)::int AS trainees,
+            AVG(qa.score * 100.0 / qa.total) AS avg_score
+       FROM quiz_attempts qa
+       JOIN users u ON u.user_id = qa.trainee_id AND u.is_active`);
+  return {
+    attempts: r.attempts,
+    trainees: r.trainees,
+    avgScorePct: r.attempts > 0 ? Math.round(Number(r.avg_score)) : null,
+    passRatePct: pct(r.passed, r.attempts),
+  };
+}
+
 async function feedbackSummary() {
   const { rows: [r] } = await db.query(
     `SELECT COUNT(*)::int AS ratings, AVG(f.rating) AS avg_rating, ${SENTIMENT_COUNTS}
@@ -166,13 +202,59 @@ const ASKED_CTE = `
        AND m.created_at > NOW() - make_interval(days => $1)
   )`;
 
-function gapSeverity(askRate, unanswered) {
-  if ((askRate ?? 0) >= 0.3 || unanswered >= 3) return 'high';
-  if ((askRate ?? 0) >= 0.15 || unanswered >= 1) return 'medium';
+// quizFailRate (Phase 12) is null when the course has too few quiz attempts.
+function gapSeverity(askRate, unanswered, quizFailRate = null) {
+  if ((askRate ?? 0) >= 0.3 || unanswered >= 3 || (quizFailRate ?? 0) >= 0.5) return 'high';
+  if ((askRate ?? 0) >= 0.15 || unanswered >= 1 || (quizFailRate ?? 0) >= QUIZ_GAP_FAIL_RATE) return 'medium';
   return 'low';
 }
 
+// Phase 12: quiz results per course in the window, and the question missed
+// most often (its text comes from the lesson file, never from the trainee).
+async function quizByCourse() {
+  const { rows } = await db.query(
+    `SELECT qa.course_id, c.material_url,
+            COUNT(*)::int                                AS attempts,
+            COUNT(*) FILTER (WHERE NOT qa.passed)::int   AS failed,
+            COUNT(DISTINCT qa.trainee_id)::int           AS trainees
+       FROM quiz_attempts qa
+       JOIN users u   ON u.user_id = qa.trainee_id AND u.is_active
+       JOIN courses c ON c.course_id = qa.course_id
+      WHERE qa.submitted_at > NOW() - make_interval(days => $1)
+      GROUP BY qa.course_id, c.material_url`,
+    [QUIZ_WINDOW_DAYS]);
+  const { rows: missed } = await db.query(
+    `SELECT qa.course_id, q.id AS question_id, COUNT(*)::int AS missed
+       FROM quiz_attempts qa
+       JOIN users u ON u.user_id = qa.trainee_id AND u.is_active
+       CROSS JOIN LATERAL unnest(qa.wrong_question_ids) AS q(id)
+      WHERE qa.submitted_at > NOW() - make_interval(days => $1)
+      GROUP BY qa.course_id, q.id
+      ORDER BY missed DESC, q.id`,
+    [QUIZ_WINDOW_DAYS]);
+
+  const byCourse = new Map();
+  for (const r of rows) {
+    const top = missed.find(m => m.course_id === r.course_id);
+    const lesson = lessons.find(r.material_url);
+    const question = top && lesson ? lesson.questions.find(q => q.id === top.question_id) : null;
+    byCourse.set(r.course_id, {
+      attempts: r.attempts,
+      failed: r.failed,
+      trainees: r.trainees,
+      failRate: r.attempts > 0 ? r.failed / r.attempts : null,
+      mostMissed: top ? { questionId: top.question_id, text: question ? question.text : null, missed: top.missed } : null,
+    });
+  }
+  return byCourse;
+}
+
 async function knowledgeGaps() {
+  const quiz = await quizByCourse();
+  const quizGapCourses = [...quiz.entries()]
+    .filter(([, q]) => q.attempts >= QUIZ_GAP_MIN_ATTEMPTS && q.failRate >= QUIZ_GAP_FAIL_RATE)
+    .map(([courseId]) => courseId);
+
   const { rows } = await db.query(
     `WITH ${PROGRESS_CTE}, ${ASKED_CTE},
      per_course AS (
@@ -187,13 +269,16 @@ async function knowledgeGaps() {
          FROM courses c JOIN ap ON ap.plan_id = c.plan_id
         GROUP BY c.course_id
      )
-     SELECT pc.*, c.course_name, tp.plan_id, tp.plan_name, COALESCE(a.assigned, 0) AS assigned
-       FROM per_course pc
-       JOIN courses c         ON c.course_id = pc.course_id
+     -- Courses with enough chat questions, plus (Phase 12) those passed in $2.
+     SELECT c.course_id, c.course_name, tp.plan_id, tp.plan_name, COALESCE(a.assigned, 0) AS assigned,
+            COALESCE(pc.trainees_asked, 0) AS trainees_asked, COALESCE(pc.questions, 0) AS questions,
+            COALESCE(pc.unanswered, 0) AS unanswered
+       FROM courses c
        JOIN training_plans tp ON tp.plan_id = c.plan_id
-       LEFT JOIN assigned a   ON a.course_id = pc.course_id
-      WHERE pc.trainees_asked >= $2`,
-    [GAP_WINDOW_DAYS, GAP_MIN_TRAINEES]);
+       LEFT JOIN per_course pc ON pc.course_id = c.course_id
+       LEFT JOIN assigned a    ON a.course_id = c.course_id
+      WHERE pc.trainees_asked >= $3 OR c.course_id = ANY($2::uuid[])`,
+    [GAP_WINDOW_DAYS, quizGapCourses, GAP_MIN_TRAINEES]);
 
   // The SOP section cited most often in those answers names the topic.
   const { rows: sections } = await db.query(
@@ -214,6 +299,8 @@ async function knowledgeGaps() {
   const gaps = rows.map((r) => {
     const top = sections.find(s => s.course_id === r.course_id);
     const askRate = r.assigned > 0 ? Math.min(1, r.trainees_asked / r.assigned) : null;
+    const q = quiz.get(r.course_id);
+    const quizFailRate = q && q.attempts >= QUIZ_GAP_MIN_ATTEMPTS ? q.failRate : null;
     return {
       courseId: r.course_id,
       courseName: r.course_name,
@@ -225,15 +312,23 @@ async function knowledgeGaps() {
       questions: r.questions,
       unanswered: r.unanswered,
       topSource: top ? { title: top.title, section: top.section } : null,
-      severity: gapSeverity(askRate, r.unanswered),
+      // Phase 12: quiz signals (null when the course has no quiz attempts)
+      quiz: q ? {
+        attempts: q.attempts,
+        failRatePct: Math.round(q.failRate * 100),
+        mostMissed: q.mostMissed,
+      } : null,
+      severity: gapSeverity(askRate, r.unanswered, quizFailRate),
     };
   });
   const ORDER = { high: 0, medium: 1, low: 2 };
   gaps.sort((a, b) => ORDER[a.severity] - ORDER[b.severity]
-    || (b.askRatePct ?? 0) - (a.askRatePct ?? 0) || b.questions - a.questions);
+    || (b.askRatePct ?? 0) - (a.askRatePct ?? 0) || b.questions - a.questions
+    || (b.quiz?.failRatePct ?? 0) - (a.quiz?.failRatePct ?? 0));
 
   return {
     windowDays: GAP_WINDOW_DAYS,
+    quizWindowDays: QUIZ_WINDOW_DAYS,
     unansweredQuestions: unanswered.n,
     gaps: gaps.slice(0, GAP_LIMIT),
   };
@@ -276,8 +371,8 @@ async function needsAttention() {
 
 // GET /api/analytics/overview
 async function overview() {
-  const [cohort, feedback, plans, gaps, trainees] = await Promise.all([
-    cohortSummary(), feedbackSummary(), planCompletion(), knowledgeGaps(), needsAttention(),
+  const [cohort, feedback, plans, gaps, trainees, quiz] = await Promise.all([
+    cohortSummary(), feedbackSummary(), planCompletion(), knowledgeGaps(), needsAttention(), quizSummary(),
   ]);
   return {
     summary: {
@@ -290,6 +385,10 @@ async function overview() {
       overdueTrainees: cohort.overdue_trainees,
       avgRating: feedback.avgRating,
       ratings: feedback.ratings,
+      // Phase 12: GP1 Fig. 32 "average quiz score"
+      avgQuizScore: quiz.avgScorePct,
+      quizPassRate: quiz.passRatePct,
+      quizAttempts: quiz.attempts,
     },
     sentiment: {
       ...feedback.sentiment,
@@ -331,44 +430,134 @@ function toKpiDto(r) {
   };
 }
 
-// GET /api/analytics/roi
-async function roi() {
+// Phase 12: completed courses and plans per week, oldest week first, for the
+// last TREND_WEEKS weeks (weeks start on Monday). Empty weeks are 0.
+async function completionTrend() {
+  const { rows } = await db.query(
+    `WITH ${PROGRESS_CTE},
+     weeks AS (
+       SELECT generate_series(date_trunc('week', NOW()) - make_interval(weeks => $1 - 1),
+                              date_trunc('week', NOW()), INTERVAL '1 week') AS week_start
+     ),
+     courses_done AS (
+       SELECT date_trunc('week', pr.last_accessed) AS week_start, COUNT(*)::int AS n
+         FROM progress pr
+         JOIN users u ON u.user_id = pr.trainee_id AND u.is_active
+        WHERE pr.completion_pct = 100 AND pr.last_accessed IS NOT NULL
+        GROUP BY 1
+     ),
+     plans_done AS (
+       SELECT date_trunc('week', ap.last_activity_at) AS week_start, COUNT(*)::int AS n
+         FROM ap
+        WHERE ap.status = 'completed' AND ap.last_activity_at IS NOT NULL
+        GROUP BY 1
+     )
+     SELECT to_char(w.week_start, 'YYYY-MM-DD') AS week_start,
+            COALESCE(cd.n, 0) AS courses_completed, COALESCE(pd.n, 0) AS plans_completed
+       FROM weeks w
+       LEFT JOIN courses_done cd ON cd.week_start = w.week_start
+       LEFT JOIN plans_done pd   ON pd.week_start = w.week_start
+      ORDER BY w.week_start`,
+    [TREND_WEEKS]);
+  return rows.map(r => ({
+    weekStart: r.week_start,
+    coursesCompleted: r.courses_completed,
+    plansCompleted: r.plans_completed,
+  }));
+}
+
+// Phase 12: GP1 Fig. 33 "cost-versus-outcome analysis per program".
+// Plans that have started and have trainees; see "cost vs outcome" above.
+async function costVsOutcome() {
+  const { rows } = await db.query(
+    `WITH ${PROGRESS_CTE}, ${PLAN_STATS_CTE},
+     minutes AS (
+       SELECT c.plan_id, SUM(c.duration * pr.completion_pct / 100.0) AS done
+         FROM progress pr
+         JOIN courses c ON c.course_id = pr.course_id
+         JOIN users u   ON u.user_id = pr.trainee_id AND u.is_active
+        GROUP BY c.plan_id
+     ),
+     ratings AS (
+       SELECT c.plan_id, AVG(f.rating) AS avg_rating
+         FROM ${ACTIVE_FEEDBACK}
+         JOIN courses c ON c.course_id = f.course_id
+        GROUP BY c.plan_id
+     )
+     SELECT tp.plan_id, tp.plan_name, ps.assigned_count, ps.completed_count, ps.avg_completion,
+            COALESCE(m.done, 0) AS minutes_done, r.avg_rating
+       FROM training_plans tp
+       JOIN plan_stats ps   ON ps.plan_id = tp.plan_id
+       LEFT JOIN minutes m  ON m.plan_id = tp.plan_id
+       LEFT JOIN ratings r  ON r.plan_id = tp.plan_id
+      WHERE tp.start_date <= CURRENT_DATE AND ps.assigned_count > 0
+      ORDER BY tp.plan_name`);
+  return rows.map((r) => {
+    const hours = Number(r.minutes_done) / 60;
+    const cost = Math.round(hours * roiModel.COST_PER_TRAINING_HOUR);
+    return {
+      planId: r.plan_id,
+      planName: r.plan_name,
+      trainees: r.assigned_count,
+      trainingHours: Math.round(hours * 10) / 10,
+      cost,
+      costPerTrainee: r.assigned_count > 0 ? Math.round(cost / r.assigned_count) : null,
+      avgCompletion: r.avg_completion === null ? null : Number(r.avg_completion),
+      completedPct: pct(r.completed_count, r.assigned_count),
+      avgRating: round1(r.avg_rating),
+    };
+  });
+}
+
+// The ROI numbers. departmentId (Phase 12, used by the ROI report) limits
+// every figure to that department's KPIs and trainees; null = everyone.
+async function roi({ departmentId = null } = {}) {
+  const dept = [departmentId];
   const [kpiRows, cost, ttc, compliance, byPlan] = await Promise.all([
     db.query(
       `SELECT k.kpi_id, k.kpi_name, k.value_before, k.value_after, d.dept_name
          FROM kpis k JOIN departments d ON d.dept_id = k.dept_id
-        ORDER BY d.dept_name, k.kpi_name`),
+        WHERE ($1::uuid IS NULL OR k.dept_id = $1)
+        ORDER BY d.dept_name, k.kpi_name`, dept),
     db.query(
       `WITH ${PROGRESS_CTE}
        SELECT
          (SELECT COUNT(DISTINCT ap.trainee_id) FROM ap
             JOIN training_plans tp ON tp.plan_id = ap.plan_id
-           WHERE tp.start_date <= CURRENT_DATE)::int AS trainees,
+            JOIN users u ON u.user_id = ap.trainee_id
+           WHERE tp.start_date <= CURRENT_DATE
+             AND ($1::uuid IS NULL OR u.dept_id = $1))::int AS trainees,
          (SELECT COALESCE(SUM(c.duration * pr.completion_pct / 100.0), 0)
             FROM progress pr
             JOIN courses c ON c.course_id = pr.course_id
-            JOIN users u   ON u.user_id = pr.trainee_id AND u.is_active) AS minutes`),
+            JOIN users u   ON u.user_id = pr.trainee_id AND u.is_active
+           WHERE ($1::uuid IS NULL OR u.dept_id = $1)) AS minutes`, dept),
     // Time-to-competency: days from assignment to the last step of a completed plan.
     db.query(
       `WITH ${PROGRESS_CTE}
        SELECT AVG(GREATEST(ap.last_activity_at::date - ap.assigned_date, 0)) AS avg_days,
               COUNT(*)::int AS completed
-         FROM ap
-        WHERE ap.status = 'completed' AND ap.last_activity_at IS NOT NULL`),
+         FROM ap JOIN users u ON u.user_id = ap.trainee_id
+        WHERE ap.status = 'completed' AND ap.last_activity_at IS NOT NULL
+          AND ($1::uuid IS NULL OR u.dept_id = $1)`, dept),
     // Compliance coverage: trainees with no overdue plan.
     db.query(
       `WITH ${PROGRESS_CTE}
        SELECT COUNT(*) FILTER (WHERE NOT has_overdue)::int AS compliant, COUNT(*)::int AS total
-         FROM (SELECT trainee_id, BOOL_OR(overdue) AS has_overdue FROM ap GROUP BY trainee_id) t`),
+         FROM (SELECT ap.trainee_id, BOOL_OR(ap.overdue) AS has_overdue
+                 FROM ap JOIN users u ON u.user_id = ap.trainee_id
+                WHERE ($1::uuid IS NULL OR u.dept_id = $1)
+                GROUP BY ap.trainee_id) t`, dept),
     db.query(
       `SELECT tp.plan_id, tp.plan_name, COUNT(*)::int AS ratings, AVG(f.rating) AS avg_rating,
               ${SENTIMENT_COUNTS}
          FROM ${ACTIVE_FEEDBACK}
          JOIN courses c         ON c.course_id = f.course_id
          JOIN training_plans tp ON tp.plan_id = c.plan_id
+        WHERE ($3::uuid IS NULL OR fu.dept_id = $3)
         GROUP BY tp.plan_id
         ORDER BY tp.plan_name`,
-      SENTIMENT_PARAMS),
+      [...SENTIMENT_PARAMS, departmentId]),
   ]);
 
   const kpis = kpiRows.rows.map(toKpiDto);
@@ -416,8 +605,16 @@ async function roi() {
   };
 }
 
+// GET /api/analytics/roi: the ROI numbers plus (Phase 12) the completion
+// trend and cost vs outcome per plan, for everyone.
+async function roiDashboard() {
+  const [core, trend, perPlan] = await Promise.all([roi(), completionTrend(), costVsOutcome()]);
+  return { ...core, completionTrend: trend, costVsOutcome: perPlan };
+}
+
 module.exports = {
-  overview, roi, gapSeverity, AT_RISK_DAYS, AT_RISK_BELOW_PCT, GAP_WINDOW_DAYS,
+  overview, roi, roiDashboard, completionTrend, costVsOutcome, gapSeverity, quizByCourse, AT_RISK_DAYS, AT_RISK_BELOW_PCT, GAP_WINDOW_DAYS,
+  QUIZ_WINDOW_DAYS, QUIZ_GAP_MIN_ATTEMPTS, QUIZ_GAP_FAIL_RATE,
   // Shared with Phase 8 reports (services/reports.js), so a report and the
   // dashboards always use the same sentiment definitions.
   ACTIVE_FEEDBACK, SENTIMENT_COUNTS, SENTIMENT_PARAMS, toSentimentDto, round1,

@@ -1,8 +1,9 @@
 // Trainer Overview (Phase 7) — the Trainer's home page, /trainer.
 // Design: docs/designs/Trainer_overview.png, with these differences:
-//   - "Avg. Quiz Score" → Avg. Feedback Rating: there are no quizzes in the
-//     schema (GP1). Knowledge gaps come from AI Assistant questions instead
-//     of quiz misses (services/analytics.js explains how).
+//   - Avg. Quiz Score (Phase 12): from stored quiz attempts on the in-app
+//     lessons (migration 006). Knowledge gaps come from AI Assistant questions
+//     and, since Phase 12, from quiz results too (services/analytics.js
+//     explains how). The feedback rating is in the Feedback panel.
 //   - Completion by Program shows the current completion only: progress has
 //     no history, so there is no "previous quarter" to compare with.
 //   - "Cohort report" opens the Cohort Progress report (Phase 8, FR17).
@@ -73,8 +74,10 @@ export default function TrainerOverview() {
         <StatCard label="Active Trainees" value={s?.activeTrainees}
           foot={s && (s.newThisWeek > 0 ? `${s.newThisWeek} new this week` : 'No new trainees this week')}
           footTone={s?.newThisWeek > 0 ? 'success' : undefined} />
-        <StatCard label="Avg. Feedback Rating" value={s?.avgRating} unit="/ 5"
-          foot={s && (s.ratings ? `From ${plural(s.ratings, 'rating')}` : 'No ratings yet')} />
+        <StatCard label="Avg. Quiz Score" value={s && s.avgQuizScore !== null ? `${s.avgQuizScore}%` : null}
+          foot={s && (s.quizAttempts
+            ? `${s.quizPassRate}% pass rate · ${plural(s.quizAttempts, 'attempt')}`
+            : 'No quiz attempts yet')} />
         <StatCard label="At-Risk Trainees" value={s?.atRisk} valueTone={s?.atRisk > 0 ? 'warning' : undefined}
           foot={s && (s.overdueTrainees > 0 ? `${s.overdueTrainees} with an overdue plan` : 'No overdue plans')}
           footTone={s?.overdueTrainees > 0 ? 'danger' : 'success'} />
@@ -189,14 +192,18 @@ function KnowledgeGaps({ data }) {
       <h2 id="gaps-title" className="panel__title gaps__title">
         <Icon name="alert" size={16} className="text-warning" />
         Knowledge Gaps
-        {k && <span className="toolbar__meta">from AI Assistant questions, last {k.windowDays} days</span>}
+        {k && (
+          <span className="toolbar__meta">
+            from AI Assistant questions ({k.windowDays} days) and quiz results ({k.quizWindowDays} days)
+          </span>
+        )}
       </h2>
       <div className="panel__body">
         <Loading data={data} />
         {k?.gaps.length === 0 && (
           <div className="empty-state">
             <strong>No knowledge gaps flagged</strong>
-            <span>A course is flagged when several of its trainees ask the AI Assistant about it.</span>
+            <span>A course is flagged when several of its trainees ask the AI Assistant about it, or when many quiz attempts on it fail.</span>
           </div>
         )}
         {k?.gaps.length > 0 && (
@@ -207,19 +214,27 @@ function KnowledgeGaps({ data }) {
                 <li key={g.courseId} className="gap-row">
                   <div className="gap-row__text">
                     <span className="gap-row__name">{g.courseName}</span>
-                    <span className="table__sub">
-                      {g.topSource
-                        ? `Most cited: ${g.topSource.section || g.topSource.title}`
-                        : 'The SOP library had no answer'}
-                      {' · '}{g.traineesAsked} of {plural(g.traineesAssigned, 'trainee')} asked
-                      {g.unanswered > 0 && `, ${g.unanswered} unanswered`}
-                    </span>
+                    {g.traineesAsked > 0 && (
+                      <span className="table__sub">
+                        {g.topSource
+                          ? `Most cited: ${g.topSource.section || g.topSource.title}`
+                          : 'The SOP library had no answer'}
+                        {' · '}{g.traineesAsked} of {plural(g.traineesAssigned, 'trainee')} asked
+                        {g.unanswered > 0 && `, ${g.unanswered} unanswered`}
+                      </span>
+                    )}
+                    {g.quiz && (
+                      <span className="table__sub">
+                        Quiz: {g.quiz.failRatePct}% of {plural(g.quiz.attempts, 'attempt')} failed
+                        {g.quiz.mostMissed && <> · most missed: “{g.quiz.mostMissed.text}”</>}
+                      </span>
+                    )}
                   </div>
                   <div className="gap-row__metric">
                     <strong className={`text-${severity.tone === 'neutral' ? 'muted' : severity.tone}`}>
-                      {g.askRatePct ?? '—'}%
+                      {g.traineesAsked > 0 || !g.quiz ? (g.askRatePct ?? '—') : g.quiz.failRatePct}%
                     </strong>
-                    <span>asked</span>
+                    <span>{g.traineesAsked > 0 || !g.quiz ? 'asked' : 'quiz fails'}</span>
                   </div>
                   <Badge tone={severity.tone} dot>{severity.label}</Badge>
                   <Link to={`/plans/${g.planId}`} className="btn btn--secondary btn--sm">Review</Link>

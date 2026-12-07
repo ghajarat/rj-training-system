@@ -594,3 +594,98 @@
     border-bottom: 1px solid var(--color-border);
   }
 }
+
+/* Certifications tab (Phase 12, MyCertificates.jsx) */
+.certs__sub {
+  margin: 20px 0 4px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.cert-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cert-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.cert-row:last-child {
+  border-bottom: 0;
+}
+
+.cert-row--open {
+  grid-template-columns: auto minmax(0, 1fr) 180px;
+}
+
+.cert-row__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.cert-row--open .cert-row__icon {
+  background: var(--color-neutral-soft);
+  color: var(--color-text-muted);
+}
+
+.cert-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .cert-row,
+  .cert-row--open {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .cert-row > .badge,
+  .cert-row > .btn,
+  .cert-row__progress {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .cert-row__progress {
+    width: 100%;
+  }
+}
+
+/* Draft / Published plans (Phase 12, GP1 Fig. 23) */
+.page-header__eyebrow .badge {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.draft-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border-left: 4px solid var(--color-warning);
+  background: var(--color-warning-soft);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.draft-banner > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-warning);
+}

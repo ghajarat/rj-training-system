@@ -39,7 +39,7 @@ async function main() {
     await client.query('BEGIN');
 
     await client.query(`
-      TRUNCATE audit_logs, notifications, kpis, chat_messages, chat_sessions, embeddings,
+      TRUNCATE quiz_attempts, audit_logs, notifications, kpis, chat_messages, chat_sessions, embeddings,
                documents, feedback, progress, courses, plan_assignments,
                training_plans, users, departments, roles
       RESTART IDENTITY CASCADE`);
@@ -211,18 +211,37 @@ async function main() {
     await assign(trainee3, 'Aviation Security Refresher', [100, 20]);   // overdue
 
     // ---- Feedback (sentiment_score left NULL for the AI module) -------
+    // The last number is how many days ago it was given (Phase 12:
+    // feedback.submitted_at, so the Feedback report can filter by date).
     const cabin = courseIds['Cabin Safety Recurrent 2026'];
     const service = courseIds['Customer Service Excellence'];
     const fb = [
-      [trainee,  cabin[0],   5, 'Very clear walkthrough of the evacuation drills. The video scenarios helped a lot.'],
-      [trainee,  cabin[1],   3, 'Content was fine but the practical part felt rushed.'],
-      [trainee2, service[0], 4, 'Good overview of the service standards.'],
-      [trainee2, service[1], 2, 'Too theoretical — I wanted more real disruption cases.'],
-      [trainee2, service[2], 5, null],
+      [trainee,  cabin[0],   5, 'Very clear walkthrough of the evacuation drills. The video scenarios helped a lot.', 6],
+      [trainee,  cabin[1],   3, 'Content was fine but the practical part felt rushed.', 5],
+      [trainee2, service[0], 4, 'Good overview of the service standards.', 9],
+      [trainee2, service[1], 2, 'Too theoretical — I wanted more real disruption cases.', 8],
+      [trainee2, service[2], 5, null, 7],
     ];
     for (const row of fb) {
       await client.query(
-        `INSERT INTO feedback (trainee_id, course_id, rating, comment) VALUES ($1, $2, $3, $4)`, row);
+        `INSERT INTO feedback (trainee_id, course_id, rating, comment, submitted_at)
+         VALUES ($1, $2, $3, $4, NOW() - make_interval(days => $5))`, row);
+    }
+
+    // ---- Quiz attempts (Phase 12, migration 006) ------------------------
+    // Lina finished both Customer Service lessons: RJ Service Standards on
+    // the first try, Managing Flight Disruptions after one failed try.
+    // [trainee, course, score out of 5, questions answered wrongly, days ago]
+    const quizRows = [
+      [trainee2, service[0], 5, [],           12],
+      [trainee2, service[1], 3, ['q1', 'q4'], 11],
+      [trainee2, service[1], 4, ['q4'],       10],
+    ];
+    for (const [traineeId, courseId, score, wrong, days] of quizRows) {
+      await client.query(
+        `INSERT INTO quiz_attempts (trainee_id, course_id, score, total, passed, wrong_question_ids, submitted_at)
+         VALUES ($1, $2, $3, 5, $4, $5, NOW() - make_interval(days => $6))`,
+        [traineeId, courseId, score, score >= 4, wrong, days]);
     }
 
     // ---- KPIs (before/after for the Analytics & ROI dashboard) --------

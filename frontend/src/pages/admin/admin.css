@@ -193,3 +193,67 @@
 .assistant-log__where {
   color: var(--color-text-muted);
 }
+
+/* Status cards above the user list (Phase 12, StatusCards.jsx; User_man.png) */
+.status-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 20px;
+  color: var(--color-text);
+  text-decoration: none;
+  transition: border-color 0.15s;
+}
+
+.status-card:hover {
+  border-color: var(--color-border-strong);
+}
+
+.status-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.status-card__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.status-card__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+}
+
+.status-card__dot--success { background: var(--color-success); }
+.status-card__dot--warning { background: var(--color-warning); }
+.status-card__dot--danger  { background: var(--color-danger); }
+
+.status-card__value {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.status-card__foot {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .status-cards {
+    grid-template-columns: 1fr;
+  }
+}

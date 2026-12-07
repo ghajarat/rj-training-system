@@ -6,11 +6,13 @@
 //   Progress  per trainee: completion, last activity, overdue (FR9). The same
 //             numbers come from GET /api/plans/:id/progress, which Phase 7's
 //             Trainer Overview can reuse.
+//   Publish   Phase 12 (GP1 Fig. 23): a new plan is a draft; trainees never
+//             see a draft and it cannot be assigned. Publishing is one way.
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import {
-  deleteCourse, deletePlan, downloadMaterial, reorderCourses, unassignTrainee,
+  deleteCourse, deletePlan, downloadMaterial, publishPlan, reorderCourses, unassignTrainee,
 } from '../../api/training';
 import Badge from '../../components/Badge';
 import Button from '../../components/Button';
@@ -19,11 +21,12 @@ import Icon from '../../components/Icon';
 import Menu from '../../components/Menu';
 import ProgressBar from '../../components/ProgressBar';
 import useFetch from '../../hooks/useFetch';
-import { formatDay, formatMinutes, initials, plural, timeAgo } from '../../utils/format';
+import { formatDay, formatMinutes, initials, plural, timeAgo, todayIso } from '../../utils/format';
 import PageHeader from '../PageHeader';
 import AssignPlanModal from './AssignPlanModal';
 import CourseFormModal from './CourseFormModal';
 import PlanFormModal from './PlanFormModal';
+import { PlanStateBadge } from './PlanState';
 import {
   MATERIAL_INFO, PROGRESS_STATUS, materialType, toneForStatus,
 } from './trainingOptions';
@@ -37,7 +40,7 @@ export default function PlanDetail() {
   const detail = useFetch(`/plans/${id}`);
   const progress = useFetch(`/plans/${id}/progress`);
 
-  // null | { type: 'editPlan' | 'deletePlan' | 'addCourse' | 'assign' }
+  // null | { type: 'editPlan' | 'deletePlan' | 'publish' | 'addCourse' | 'assign' }
   //      | { type: 'editCourse' | 'deleteCourse', course } | { type: 'unassign', trainee }
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState(location.state?.notice || null);
@@ -116,18 +119,28 @@ export default function PlanDetail() {
 
   const summary = progress.data?.summary;
   const trainees = progress.data?.trainees || [];
+  const isDraft = plan.status === 'draft';
+  const openAssign = () => { setNotice(null); setDialog({ type: 'assign' }); };
 
   return (
     <>
       <Link to="/plans" className="back-link"><Icon name="chevronLeft" size={14} />All plans</Link>
       <PageHeader
-        eyebrow="Training Plan"
+        eyebrow={<>Training Plan <PlanStateBadge status={plan.status} /></>}
         title={plan.name}
         subtitle={plan.description}
         actions={(
           <>
             <Button variant="secondary" icon="edit" onClick={() => setDialog({ type: 'editPlan' })}>Edit details</Button>
-            <Button icon="users" onClick={() => { setNotice(null); setDialog({ type: 'assign' }); }}>Assign</Button>
+            {isDraft
+              ? (
+                <Button icon="check" disabled={plan.courseCount === 0}
+                  title={plan.courseCount === 0 ? 'Add at least one course first' : undefined}
+                  onClick={() => { setNotice(null); setDialog({ type: 'publish' }); }}>
+                  Publish
+                </Button>
+              )
+              : <Button icon="users" onClick={openAssign}>Assign</Button>}
             <Menu label="More plan actions" items={[
               { label: 'Delete plan', icon: 'trash', tone: 'danger', onSelect: () => setDialog({ type: 'deletePlan' }) },
             ]} />
@@ -146,12 +159,25 @@ export default function PlanDetail() {
       )}
       {actionError && !dialog && <p className="inline-error page-alert" role="alert">{actionError}</p>}
 
+      {isDraft && (
+        <div className="card draft-banner" role="status">
+          <Icon name="edit" size={16} />
+          <span>
+            <strong>This plan is a draft.</strong>{' '}
+            Trainees cannot see it and it cannot be assigned yet.
+            {plan.courseCount === 0 ? ' Add at least one course, then publish it.' : ' Publish it when the courses are ready.'}
+          </span>
+        </div>
+      )}
+
       <div className="stat-grid">
         <div className="card stat-card">
           <div className="stat-card__label">Due date</div>
           <div className="stat-card__value stat-card__value--sm">{formatDay(plan.dueDate)}</div>
           <div className="stat-card__foot">
-            {plan.pastDue ? <Badge tone="danger">Due date passed</Badge> : `Started ${formatDay(plan.startDate)}`}
+            {plan.pastDue
+              ? <Badge tone="danger">Due date passed</Badge>
+              : `${plan.startDate > todayIso() ? 'Starts' : 'Started'} ${formatDay(plan.startDate)}`}
           </div>
         </div>
         <div className="card stat-card">
@@ -257,8 +283,14 @@ export default function PlanDetail() {
           {progress.data && trainees.length === 0 && (
             <div className="empty-state">
               <strong>Nobody is assigned to this plan yet</strong>
-              <span>Assign it to individual trainees or to a whole department.</span>
-              <Button size="sm" icon="users" onClick={() => setDialog({ type: 'assign' })}>Assign</Button>
+              {isDraft ? (
+                <span>Publish the plan first; then assign it to individual trainees or a whole department.</span>
+              ) : (
+                <>
+                  <span>Assign it to individual trainees or to a whole department.</span>
+                  <Button size="sm" icon="users" onClick={openAssign}>Assign</Button>
+                </>
+              )}
             </div>
           )}
 
@@ -362,6 +394,19 @@ export default function PlanDetail() {
         onCancel={closeDialog}
       >
         The plan disappears from their dashboard. Their progress is kept, so assigning them again picks up where they left off.
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={dialog?.type === 'publish'}
+        title={`Publish “${plan.name}”?`}
+        confirmLabel="Publish plan"
+        busy={busy}
+        error={dialog?.type === 'publish' ? actionError : null}
+        onConfirm={() => run(() => publishPlan(id), `“${plan.name}” is published. You can now assign it.`)}
+        onCancel={closeDialog}
+      >
+        Published plans can be assigned to trainees and departments. You can still edit, add and reorder
+        courses afterwards, but a published plan cannot go back to draft.
       </ConfirmDialog>
 
       <ConfirmDialog

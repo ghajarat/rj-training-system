@@ -110,6 +110,47 @@ router.get('/me', authenticate, async (req, res) => {
   res.json({ user: toUserDto(user) });
 });
 
+// POST /api/auth/change-password   { currentPassword, newPassword }  →  { message }
+// Phase 12 (Settings page, any role): a signed-in user changes their own
+// password. The current password is asked for again, so someone who finds an
+// unlocked screen cannot take the account over.
+// A wrong current password answers 400, not 401: a 401 would make the
+// frontend treat it as an expired session and sign the user out.
+router.post('/change-password', authenticate, async (req, res) => {
+  const currentPassword = req.body?.currentPassword;
+  const newPassword = req.body?.newPassword;
+
+  if (typeof currentPassword !== 'string' || !currentPassword) {
+    throw new HttpError(400, 'VALIDATION', 'Enter your current password.');
+  }
+  const weak = checkPasswordStrength(newPassword);
+  if (weak) throw new HttpError(400, 'VALIDATION', weak);
+  if (newPassword === currentPassword) {
+    throw new HttpError(400, 'VALIDATION', 'The new password must be different from your current one.');
+  }
+
+  await db.transaction(async (client) => {
+    const { rows } = await client.query(
+      'SELECT password_hash FROM users WHERE user_id = $1 FOR UPDATE', [req.user.id]);
+    if (!(await verifyPassword(currentPassword, rows[0]?.password_hash))) {
+      throw new HttpError(400, 'WRONG_PASSWORD', 'Your current password is not correct.');
+    }
+    // Any reset link still open for this account stops working too.
+    await client.query(
+      `UPDATE users
+          SET password_hash = $1, setup_token_hash = NULL, setup_token_expires_at = NULL
+        WHERE user_id = $2`,
+      [await hashPassword(newPassword), req.user.id]);
+    await audit.record(client, {
+      actorId: req.user.id,
+      action: audit.ACTIONS.PASSWORD_CHANGED,
+      targetUserId: req.user.id,
+    });
+  });
+
+  res.json({ message: 'Your password has been changed.' });
+});
+
 // ---------------------------------------------------------------------
 // One-time setup links (FR1)
 // ---------------------------------------------------------------------

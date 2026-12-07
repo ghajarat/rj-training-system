@@ -1,6 +1,8 @@
 // Training Plans — list of plans with their progress totals (FR8, FR9).
 // A plan is an ordered list of courses with a due date. Opening a plan shows
 // its courses (the plan builder), assignments and per-trainee progress.
+// Phase 12 (GP1 Fig. 23): plans are Draft or Published; a new plan starts as
+// a draft and can be assigned only once it is published.
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Badge from '../../components/Badge';
@@ -9,17 +11,25 @@ import Icon from '../../components/Icon';
 import Input from '../../components/Input';
 import Pagination from '../../components/Pagination';
 import ProgressBar from '../../components/ProgressBar';
+import Select from '../../components/Select';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 import useFetch from '../../hooks/useFetch';
 import { formatDay, formatMinutes, plural } from '../../utils/format';
 import PageHeader from '../PageHeader';
 import PlanFormModal from './PlanFormModal';
+import { PlanStateBadge } from './PlanState';
 import './training.css';
+
+const STATE_OPTIONS = [
+  { value: 'draft', label: 'Drafts' },
+  { value: 'published', label: 'Published' },
+];
 
 export default function TrainingPlans() {
   const navigate = useNavigate();
   const location = useLocation();
   const [search, setSearch] = useState('');
+  const [state, setState] = useState('');
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   // e.g. "Plan deleted", passed from the plan page
@@ -28,6 +38,7 @@ export default function TrainingPlans() {
   const debouncedSearch = useDebouncedValue(search.trim());
   const params = { page };
   if (debouncedSearch) params.search = debouncedSearch;
+  if (state) params.status = state;
   const plans = useFetch('/plans', params);
 
   const data = plans.data;
@@ -62,6 +73,8 @@ export default function TrainingPlans() {
             <Input className="toolbar__search" icon="search" type="search" placeholder="Search plans…"
               aria-label="Search plans" value={search} maxLength={100}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+            <Select aria-label="Plan status" value={state} placeholder="All plans" options={STATE_OPTIONS}
+              onChange={(e) => { setState(e.target.value); setPage(1); }} />
           </div>
         </div>
 
@@ -75,15 +88,15 @@ export default function TrainingPlans() {
           {!data && !plans.error && <p className="loading-text">Loading plans…</p>}
 
           {data && rows.length === 0 && (
-            debouncedSearch ? (
+            debouncedSearch || state ? (
               <div className="empty-state">
-                <strong>No plans match “{debouncedSearch}”</strong>
-                <Button variant="secondary" size="sm" onClick={() => setSearch('')}>Clear search</Button>
+                <strong>{debouncedSearch ? `No plans match “${debouncedSearch}”` : `No ${state} plans`}</strong>
+                <Button variant="secondary" size="sm" onClick={() => { setSearch(''); setState(''); }}>Clear filters</Button>
               </div>
             ) : (
               <div className="empty-state">
                 <strong>No training plans yet</strong>
-                <span>Create a plan, add its courses, then assign it to trainees or a department.</span>
+                <span>Create a plan, add its courses, publish it, then assign it to trainees or a department.</span>
                 <Button size="sm" icon="plus" onClick={() => setCreating(true)}>New plan</Button>
               </div>
             )
@@ -95,6 +108,7 @@ export default function TrainingPlans() {
                 <thead>
                   <tr>
                     <th>Plan</th>
+                    <th>Status</th>
                     <th>Due</th>
                     <th className="hide-sm">Courses</th>
                     <th className="hide-sm">Assigned</th>
@@ -109,6 +123,7 @@ export default function TrainingPlans() {
                         <Link to={`/plans/${p.id}`} className="table__link">{p.name}</Link>
                         {p.createdBy && <small className="table__sub">by {p.createdBy.fullName}</small>}
                       </td>
+                      <td><PlanStateBadge status={p.status} /></td>
                       <td>
                         {formatDay(p.dueDate)}
                         {p.pastDue && <small className="table__sub">Due date passed</small>}
@@ -138,7 +153,7 @@ export default function TrainingPlans() {
       {creating && (
         <PlanFormModal
           onClose={() => setCreating(false)}
-          onSaved={(plan) => navigate(`/plans/${plan.id}`, { state: { notice: `“${plan.name}” was created. Add its courses next.` } })}
+          onSaved={(plan) => navigate(`/plans/${plan.id}`, { state: { notice: `“${plan.name}” was created as a draft. Add its courses, then publish it.` } })}
         />
       )}
     </>

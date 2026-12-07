@@ -64,6 +64,9 @@ export const updatePlan = (id, changes) => api.patch(`/plans/${id}`, changes).th
 
 export const deletePlan = (id) => api.delete(`/plans/${id}`);
 
+// Phase 12: Draft → Published (one way). Needs at least one course.
+export const publishPlan = (id) => api.post(`/plans/${id}/publish`).then((r) => r.data);
+
 export const reorderCourses = (planId, courseIds) => api
   .put(`/plans/${planId}/order`, { courseIds })
   .then((r) => r.data);

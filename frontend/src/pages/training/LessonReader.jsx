@@ -10,10 +10,12 @@
 import { useEffect, useState } from 'react';
 import { getErrorMessage } from '../../api/client';
 import { setLessonProgress, submitQuiz } from '../../api/me';
+import Badge from '../../components/Badge';
 import Button from '../../components/Button';
 import Icon from '../../components/Icon';
 import ProgressBar from '../../components/ProgressBar';
 import useFetch from '../../hooks/useFetch';
+import { formatDateTime } from '../../utils/format';
 import './lesson.css';
 
 const SECTION_COUNT = 3;   // fixed by the backend (services/lessons.js)
@@ -27,6 +29,8 @@ export default function LessonReader({ course, onUpdate }) {
   const [view, setView] = useState(null);       // null = not chosen yet → resume point
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  // Attempts after a submit here; until then, the ones the lesson came with.
+  const [newAttempts, setNewAttempts] = useState(null);
 
   const sectionsRead = sectionsReadFor(course.completionPct);
   const passed = course.completionPct === 100;
@@ -136,6 +140,7 @@ export default function LessonReader({ course, onUpdate }) {
         </article>
       ) : (
         <Quiz key={course.id} lesson={lesson} courseId={course.id} alreadyPassed={passed}
+          attempts={newAttempts ?? data.attempts ?? []} onAttempts={setNewAttempts}
           onUpdate={onUpdate} onReview={() => goTo(0)} />
       )}
 
@@ -145,7 +150,9 @@ export default function LessonReader({ course, onUpdate }) {
 }
 
 // The multiple-choice quiz. One answer per question; marked on the server.
-function Quiz({ lesson, courseId, alreadyPassed, onUpdate, onReview }) {
+// Phase 12: every attempt is stored (migration 006); the last ones are listed
+// under the quiz.
+function Quiz({ lesson, courseId, alreadyPassed, attempts, onAttempts, onUpdate, onReview }) {
   const total = lesson.questions.length;
   const [answers, setAnswers] = useState(() => Array(total).fill(null));
   const [result, setResult] = useState(null);
@@ -170,8 +177,9 @@ function Quiz({ lesson, courseId, alreadyPassed, onUpdate, onReview }) {
     setBusy(true);
     setError(null);
     try {
-      const { result: marked, summary, plans } = await submitQuiz(courseId, answers);
+      const { result: marked, attempts: latest, summary, plans } = await submitQuiz(courseId, answers);
       setResult(marked);
+      if (latest) onAttempts(latest);
       onUpdate({ summary, plans });
     } catch (err) {
       setError(getErrorMessage(err));
@@ -254,6 +262,21 @@ function Quiz({ lesson, courseId, alreadyPassed, onUpdate, onReview }) {
           </Button>
         )}
       </div>
+
+      {attempts.length > 0 && (
+        <section className="quiz__attempts" aria-labelledby={`attempts-${courseId}`}>
+          <h4 id={`attempts-${courseId}`}>Your attempts</h4>
+          <ul>
+            {attempts.map((a) => (
+              <li key={a.submittedAt}>
+                <Badge tone={a.passed ? 'success' : 'warning'} dot>{a.passed ? 'Passed' : 'Not passed'}</Badge>
+                <strong>{a.score} / {a.total}</strong>
+                <span className="table__sub">{formatDateTime(a.submittedAt)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </form>
   );
 }

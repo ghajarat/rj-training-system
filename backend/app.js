@@ -20,6 +20,8 @@ const reportRoutes = require('./routes/reports');
 const systemRoutes = require('./routes/system');
 const notificationRoutes = require('./routes/notifications');
 const assistantLogRoutes = require('./routes/assistantLog');
+const searchRoutes = require('./routes/search');
+const requestStats = require('./services/requestStats');
 
 const app = express();
 
@@ -28,6 +30,8 @@ app.disable('x-powered-by');
 // name (Phase 8 report exports); browsers hide it from cross-origin JS otherwise.
 app.use(cors({ origin: config.clientOrigin, exposedHeaders: ['Content-Disposition'] }));
 app.use(express.json({ limit: '1mb' }));
+// Phase 12: API latency and active users for System Health (in memory only).
+app.use(requestStats.middleware);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() });
@@ -48,6 +52,7 @@ app.use('/api/reports', reportRoutes);
 app.use('/api/system', systemRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/assistant-log', assistantLogRoutes);
+app.use('/api/search', searchRoutes);
 
 // Unknown API route
 app.use('/api', (req, res, next) => {

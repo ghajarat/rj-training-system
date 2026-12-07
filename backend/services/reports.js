@@ -20,13 +20,22 @@
 //
 // The numbers come from the same SQL as the dashboards (services/progress.js
 // and services/analytics.js), so a report matches what the screens show.
-// Deactivated users are left out, like everywhere else. Reports are read-only.
+// Deactivated users are left out, like everywhere else (except the Admin's
+// User Activity report, which is about accounts). Reports are read-only.
+//
+// Phase 12 lines the catalogue up with GP1 Table 31: Trainee Progress,
+// Knowledge Gap, User Activity and System Health reports were added, the
+// Plan summary gained a per-course section (Training Completion Report),
+// Feedback a date range and ROI a department filter. Each report says which
+// roles may run it (roles); the last two are for Admins only, as in Table 31.
 const db = require('../db');
 const HttpError = require('../utils/httpError');
 const { requireUuid, isDate } = require('../utils/validate');
-const { PROGRESS_CTE, PLAN_STATS_CTE } = require('./progress');
+const { PROGRESS_CTE, PLAN_STATS_CTE, COURSE_STATUS_SQL } = require('./progress');
 const analytics = require('./analytics');
 const roiModel = require('./roiModel');
+const lessons = require('./lessons');
+const systemHealth = require('./systemHealth');
 
 const STATUSES = ['not_started', 'in_progress', 'overdue', 'completed'];
 const STATUS_LABELS = {
@@ -34,6 +43,13 @@ const STATUS_LABELS = {
 };
 const AI_DEFAULT_DAYS = 30;
 const AI_MAX_DAYS = 366;
+const GAP_DEFAULT_DAYS = 90;          // Phase 12: knowledge gap report
+const ROLES = ['Trainee', 'Trainer', 'Admin'];
+const STAFF = ['Trainer', 'Admin'];
+const ADMIN_ONLY = ['Admin'];
+const COURSE_STATUS_LABELS = {
+  not_started: 'Not started', started: 'Started', in_progress: 'In progress', completed: 'Completed',
+};
 
 // ---------------------------------------------------------------------
 // Filters. Each report lists the ones it accepts; anything else in the
@@ -62,6 +78,22 @@ function readStatus(value) {
   return { id: value, label: STATUS_LABELS[value] };
 }
 
+async function readTrainee(value) {
+  const id = requireUuid(value, 'trainee id');
+  const { rows } = await db.query(
+    `SELECT u.full_name FROM users u JOIN roles r ON r.role_id = u.role_id
+      WHERE u.user_id = $1 AND r.role_name = 'Trainee' AND u.is_active`, [id]);
+  if (!rows[0]) throw new HttpError(404, 'TRAINEE_NOT_FOUND', 'That trainee does not exist or is deactivated.');
+  return { id, label: rows[0].full_name };
+}
+
+function readRole(value) {
+  if (!ROLES.includes(value)) {
+    throw new HttpError(400, 'VALIDATION', `role must be one of: ${ROLES.join(', ')}.`);
+  }
+  return { id: value, label: value };
+}
+
 function readDate(value, name) {
   if (!isDate(value)) throw new HttpError(400, 'VALIDATION', `${name} must be a date in YYYY-MM-DD form.`);
   return value;
@@ -69,17 +101,35 @@ function readDate(value, name) {
 
 const isoDay = d => d.toISOString().slice(0, 10);
 
-// from/to for the AI usage report: default the last 30 days, at most a year.
-function readPeriod(query) {
+// from/to: default the last defaultDays days (30), at most a year.
+function readPeriod(query, defaultDays = AI_DEFAULT_DAYS) {
   const today = new Date();
   const to = query.to ? readDate(query.to, 'to') : isoDay(today);
   const from = query.from
     ? readDate(query.from, 'from')
-    : isoDay(new Date(Date.parse(`${to}T00:00:00Z`) - (AI_DEFAULT_DAYS - 1) * 86400000));
+    : isoDay(new Date(Date.parse(`${to}T00:00:00Z`) - (defaultDays - 1) * 86400000));
   if (from > to) throw new HttpError(400, 'VALIDATION', 'The start date must be on or before the end date.');
   const days = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
   if (days > AI_MAX_DAYS) throw new HttpError(400, 'VALIDATION', `The period can be at most ${AI_MAX_DAYS} days.`);
   return { from, to };
+}
+
+// Phase 12: from/to that may be left out (no default: all time). Either end
+// may be given alone.
+function readOptionalPeriod(query) {
+  if (!query.from && !query.to) return null;
+  const from = query.from ? readDate(query.from, 'from') : null;
+  const to = query.to ? readDate(query.to, 'to') : null;
+  if (from && to && from > to) throw new HttpError(400, 'VALIDATION', 'The start date must be on or before the end date.');
+  return { from, to };
+}
+
+function periodFilter(period) {
+  if (!period) return null;
+  let value = `${period.from} to ${period.to}`;
+  if (!period.to) value = `From ${period.from}`;
+  if (!period.from) value = `Up to ${period.to}`;
+  return { label: 'Period', value };
 }
 
 const pct = (part, total) => (total > 0 ? Math.round((part / total) * 100) : null);
@@ -164,7 +214,8 @@ async function cohortProgress(query) {
 // 2. Plan completion summary — one row per plan
 // ---------------------------------------------------------------------
 
-async function planSummary() {
+async function planSummary(query) {
+  const plan = query.planId ? await readPlan(query.planId) : null;
   const { rows } = await db.query(
     `WITH ${PROGRESS_CTE}, ${PLAN_STATS_CTE},
      plan_courses AS (
@@ -177,7 +228,7 @@ async function planSummary() {
          JOIN courses c ON c.course_id = f.course_id
         GROUP BY c.plan_id
      )
-     SELECT tp.plan_name,
+     SELECT tp.plan_name, tp.status,
             to_char(tp.start_date, 'YYYY-MM-DD') AS start_date,
             to_char(tp.end_date, 'YYYY-MM-DD')   AS due_date,
             COALESCE(pc.courses, 0) AS courses, COALESCE(pc.minutes, 0) AS minutes,
@@ -190,24 +241,58 @@ async function planSummary() {
        LEFT JOIN plan_stats ps   ON ps.plan_id = tp.plan_id
        LEFT JOIN plan_courses pc ON pc.plan_id = tp.plan_id
        LEFT JOIN plan_ratings pr ON pr.plan_id = tp.plan_id
-      ORDER BY tp.end_date, tp.plan_name`);
+      WHERE ($1::uuid IS NULL OR tp.plan_id = $1)
+      ORDER BY tp.end_date, tp.plan_name`,
+    [plan?.id ?? null]);
+
+  // Phase 12 (Table 31 "Training Completion Report"): per course, how many
+  // active trainees have it, how many finished it, and the quiz pass rate.
+  const { rows: courseRows } = await db.query(
+    `WITH enrolled AS (
+       SELECT c.course_id, COUNT(pa.trainee_id)::int AS enrolled,
+              COUNT(pr.progress_id) FILTER (WHERE pr.completion_pct = 100)::int AS completed
+         FROM courses c
+         JOIN plan_assignments pa ON pa.plan_id = c.plan_id
+         JOIN users u             ON u.user_id = pa.trainee_id AND u.is_active
+         LEFT JOIN progress pr    ON pr.course_id = c.course_id AND pr.trainee_id = pa.trainee_id
+        GROUP BY c.course_id
+     ),
+     quiz AS (
+       SELECT qa.course_id, COUNT(*)::int AS attempts, COUNT(*) FILTER (WHERE qa.passed)::int AS passed
+         FROM quiz_attempts qa JOIN users u ON u.user_id = qa.trainee_id AND u.is_active
+        GROUP BY qa.course_id
+     )
+     SELECT tp.plan_name, c.course_name,
+            COALESCE(e.enrolled, 0) AS enrolled, COALESCE(e.completed, 0) AS completed,
+            q.attempts, q.passed
+       FROM courses c
+       JOIN training_plans tp ON tp.plan_id = c.plan_id
+       LEFT JOIN enrolled e   ON e.course_id = c.course_id
+       LEFT JOIN quiz q       ON q.course_id = c.course_id
+      WHERE ($1::uuid IS NULL OR tp.plan_id = $1)
+      ORDER BY tp.end_date, tp.plan_name, c.sequence_order`,
+    [plan?.id ?? null]);
 
   const assigned = rows.reduce((s, r) => s + r.assigned, 0);
   const completed = rows.reduce((s, r) => s + r.completed, 0);
+  const attempts = courseRows.reduce((s, r) => s + (r.attempts || 0), 0);
+  const passed = courseRows.reduce((s, r) => s + (r.passed || 0), 0);
 
   return {
-    filters: [],
+    filters: [plan && { label: 'Plan', value: plan.label }],
     summary: [
       { label: 'Training plans', value: rows.length, type: 'int' },
       { label: 'Assignments', value: assigned, type: 'int' },
       { label: 'Completed', value: completed, type: 'int' },
       { label: 'Completion rate', value: pct(completed, assigned), type: 'pct' },
       { label: 'Overdue', value: rows.reduce((s, r) => s + r.overdue, 0), type: 'int' },
+      { label: 'Quiz pass rate', value: pct(passed, attempts), type: 'pct' },
     ],
     sections: [{
       title: 'Completion by plan',
       columns: [
         { key: 'plan', label: 'Plan', type: 'text' },
+        { key: 'state', label: 'State', type: 'text' },
         { key: 'start', label: 'Start', type: 'date' },
         { key: 'due', label: 'Due', type: 'date' },
         { key: 'courses', label: 'Courses', type: 'int' },
@@ -221,6 +306,7 @@ async function planSummary() {
       ],
       rows: rows.map(r => ({
         plan: r.plan_name,
+        state: r.status === 'draft' ? 'Draft' : 'Published',
         start: r.start_date,
         due: r.due_date,
         courses: r.courses,
@@ -233,10 +319,35 @@ async function planSummary() {
         avgRating: analytics.round1(r.avg_rating),
       })),
       empty: 'There are no training plans yet.',
+    }, {
+      title: 'Completion by course',
+      columns: [
+        { key: 'plan', label: 'Plan', type: 'text' },
+        { key: 'course', label: 'Course', type: 'text' },
+        { key: 'enrolled', label: 'Enrolled', type: 'int' },
+        { key: 'completed', label: 'Completed', type: 'int' },
+        { key: 'incomplete', label: 'Incomplete', type: 'int' },
+        { key: 'completionRate', label: 'Completion rate', type: 'pct' },
+        { key: 'attempts', label: 'Quiz attempts', type: 'int' },
+        { key: 'passRate', label: 'Pass rate', type: 'pct' },
+      ],
+      rows: courseRows.map(r => ({
+        plan: r.plan_name,
+        course: r.course_name,
+        enrolled: r.enrolled,
+        completed: r.completed,
+        incomplete: r.enrolled - r.completed,
+        completionRate: pct(r.completed, r.enrolled),
+        attempts: r.attempts,
+        passRate: r.attempts ? pct(r.passed, r.attempts) : null,
+      })),
+      empty: 'These plans have no courses yet.',
     }],
     notes: [
       'Completion rate: completed plan assignments out of all plan assignments.',
       'Average completion and ratings count active trainees only.',
+      'Pass rate: quiz attempts that reached the pass mark, out of all attempts. Only lessons read in the app have a quiz; other courses show "-".',
+      'A draft plan cannot be assigned yet, so it has no trainees.',
     ],
   };
 }
@@ -245,9 +356,16 @@ async function planSummary() {
 // 3. Course feedback and sentiment — one row per course (FR6 data)
 // ---------------------------------------------------------------------
 
+// Phase 12: from/to (optional) filter on when the feedback was given
+// (feedback.submitted_at, migration 006).
+const FEEDBACK_PERIOD_SQL = `
+  AND ($4::date IS NULL OR f.submitted_at >= $4::date)
+  AND ($5::date IS NULL OR f.submitted_at <  $5::date + 1)`;
+
 async function feedbackReport(query) {
   const plan = query.planId ? await readPlan(query.planId) : null;
-  const params = [...analytics.SENTIMENT_PARAMS, plan?.id ?? null];
+  const period = readOptionalPeriod(query);
+  const params = [...analytics.SENTIMENT_PARAMS, plan?.id ?? null, period?.from ?? null, period?.to ?? null];
 
   const { rows } = await db.query(
     `SELECT tp.plan_name, c.course_name, c.sequence_order,
@@ -257,7 +375,7 @@ async function feedbackReport(query) {
        FROM ${analytics.ACTIVE_FEEDBACK}
        JOIN courses c         ON c.course_id = f.course_id
        JOIN training_plans tp ON tp.plan_id = c.plan_id
-      WHERE ($3::uuid IS NULL OR tp.plan_id = $3)
+      WHERE ($3::uuid IS NULL OR tp.plan_id = $3) ${FEEDBACK_PERIOD_SQL}
       GROUP BY tp.plan_id, c.course_id
       ORDER BY tp.plan_name, c.sequence_order`,
     params);
@@ -266,12 +384,12 @@ async function feedbackReport(query) {
     `SELECT COUNT(*)::int AS ratings, AVG(f.rating) AS avg_rating, ${analytics.SENTIMENT_COUNTS}
        FROM ${analytics.ACTIVE_FEEDBACK}
        JOIN courses c ON c.course_id = f.course_id
-      WHERE ($3::uuid IS NULL OR c.plan_id = $3)`,
+      WHERE ($3::uuid IS NULL OR c.plan_id = $3) ${FEEDBACK_PERIOD_SQL}`,
     params);
   const overall = analytics.toSentimentDto(all);
 
   return {
-    filters: [plan && { label: 'Plan', value: plan.label }],
+    filters: [plan && { label: 'Plan', value: plan.label }, periodFilter(period)],
     summary: [
       { label: 'Ratings', value: all.ratings, type: 'int' },
       { label: 'Average rating', value: analytics.round1(all.avg_rating), type: 'rating' },
@@ -306,9 +424,10 @@ async function feedbackReport(query) {
           score: s.score,
         };
       }),
-      empty: 'No feedback has been given yet.',
+      empty: period ? 'No feedback was given in this period.' : 'No feedback has been given yet.',
     }],
     notes: [
+      period ? 'Period: when the feedback was last saved.' : null,
       'Sentiment is scored by the AI from the comment text (not the stars), from -1 to +1; '
         + '+0.25 and above is positive, -0.25 and below is negative.',
       'Sentiment score = % positive minus % negative (-100 to +100).',
@@ -326,13 +445,14 @@ async function feedbackReport(query) {
 
 const num = n => Number(n).toLocaleString('en-US');
 
-async function roiReport() {
-  const r = await analytics.roi();
+async function roiReport(query) {
+  const dept = query.departmentId ? await readDepartment(query.departmentId) : null;
+  const r = await analytics.roi({ departmentId: dept?.id ?? null });
   const s = r.summary;
   const m = r.model;
 
   return {
-    filters: [],
+    filters: [dept && { label: 'Department', value: dept.label }],
     summary: [
       { label: 'Training ROI', value: s.roiPct, type: 'pct' },
       { label: `Benefit (${m.currency})`, value: s.benefit, type: 'money' },
@@ -413,6 +533,7 @@ async function roiReport() {
         + 'platform cost per trainee. Replace them with real figures before using this report for decisions.',
       'A KPI with no value per unit is shown but adds nothing to the benefit.',
       `Time to competency: days from assignment to the last activity on a completed plan (target ${roiModel.COMPETENCY_TARGET_DAYS}).`,
+      dept ? 'Department filter: only this department\'s KPIs, trainees, training hours and feedback are counted.' : null,
     ],
   };
 }
@@ -556,36 +677,453 @@ async function aiUsage(query) {
 }
 
 // ---------------------------------------------------------------------
+// 6. Trainee progress — one row per trainee per course (Table 31)
+// ---------------------------------------------------------------------
+
+async function traineeProgressReport(query) {
+  const trainee = query.traineeId ? await readTrainee(query.traineeId) : null;
+  const dept = query.departmentId ? await readDepartment(query.departmentId) : null;
+  const period = readOptionalPeriod(query);
+
+  const { rows } = await db.query(
+    `WITH quiz AS (
+       SELECT trainee_id, course_id, MAX(score) AS best_score, MAX(total) AS total,
+              BOOL_OR(passed) AS passed, COUNT(*)::int AS attempts
+         FROM quiz_attempts GROUP BY trainee_id, course_id
+     )
+     SELECT u.full_name, d.dept_name, tp.plan_name, c.course_name,
+            COALESCE(pr.completion_pct, 0) AS completion_pct,
+            ${COURSE_STATUS_SQL} AS course_status, pr.last_accessed,
+            q.best_score, q.total, q.passed, q.attempts
+       FROM plan_assignments pa
+       JOIN users u            ON u.user_id = pa.trainee_id AND u.is_active
+       JOIN training_plans tp  ON tp.plan_id = pa.plan_id
+       JOIN courses c          ON c.plan_id = pa.plan_id
+       LEFT JOIN departments d ON d.dept_id = u.dept_id
+       LEFT JOIN progress pr   ON pr.course_id = c.course_id AND pr.trainee_id = pa.trainee_id
+       LEFT JOIN quiz q        ON q.course_id = c.course_id AND q.trainee_id = pa.trainee_id
+      WHERE ($1::uuid IS NULL OR pa.trainee_id = $1)
+        AND ($2::uuid IS NULL OR u.dept_id = $2)
+        AND ($3::date IS NULL OR pr.last_accessed >= $3::date)
+        AND ($4::date IS NULL OR pr.last_accessed <  $4::date + 1)
+      ORDER BY d.dept_name NULLS LAST, u.full_name, tp.end_date, tp.plan_name, c.sequence_order`,
+    [trainee?.id ?? null, dept?.id ?? null, period?.from ?? null, period?.to ?? null]);
+
+  const completed = rows.filter(r => r.course_status === 'completed').length;
+  const avg = rows.length ? Math.floor(rows.reduce((s, r) => s + r.completion_pct, 0) / rows.length) : null;
+
+  return {
+    filters: [
+      trainee && { label: 'Trainee', value: trainee.label },
+      dept && { label: 'Department', value: dept.label },
+      periodFilter(period),
+    ],
+    summary: [
+      { label: 'Trainees', value: new Set(rows.map(r => r.full_name)).size, type: 'int' },
+      { label: 'Courses', value: rows.length, type: 'int' },
+      { label: 'Completed', value: completed, type: 'int' },
+      { label: 'Average completion', value: avg, type: 'pct' },
+      { label: 'Quizzes passed', value: rows.filter(r => r.passed).length, type: 'int' },
+    ],
+    sections: [{
+      title: 'Progress by trainee and course',
+      columns: [
+        { key: 'trainee', label: 'Trainee', type: 'text' },
+        { key: 'department', label: 'Department', type: 'text' },
+        { key: 'plan', label: 'Plan', type: 'text' },
+        { key: 'course', label: 'Course', type: 'text' },
+        { key: 'completion', label: 'Completion', type: 'pct' },
+        { key: 'status', label: 'Status', type: 'status' },
+        { key: 'quiz', label: 'Best quiz score', type: 'text' },
+        { key: 'lastActive', label: 'Last active', type: 'date' },
+      ],
+      rows: rows.map(r => ({
+        trainee: r.full_name,
+        department: r.dept_name,
+        plan: r.plan_name,
+        course: r.course_name,
+        completion: r.completion_pct,
+        status: COURSE_STATUS_LABELS[r.course_status],
+        quiz: r.attempts
+          ? `${r.best_score} / ${r.total} (${r.passed ? 'passed' : 'not passed'}, ${r.attempts} ${r.attempts === 1 ? 'try' : 'tries'})`
+          : null,
+        lastActive: r.last_accessed ? isoDay(r.last_accessed) : null,
+      })),
+      empty: period ? 'No course activity matches these filters in this period.' : 'No course matches these filters.',
+    }],
+    notes: [
+      'One row per course in each plan assigned to the trainee. A course not opened yet shows 0%.',
+      'Last active: when the trainee last changed their progress on the course.',
+      period ? 'Period: only courses whose last activity falls in it (courses never opened are left out).' : null,
+      'Best quiz score: the highest of all attempts. Only lessons read in the app have a quiz.',
+      'Deactivated users are not included.',
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------
+// 7. Knowledge gaps — the dashboard's gap signals for a period and a
+//    department, with a gap score and a suggested action (Table 31, FR16)
+// ---------------------------------------------------------------------
+
+// Active trainees, optionally of one department ($3).
+const GAP_TRAINEES = `
+  gap_trainees AS (
+    SELECT u.user_id FROM users u JOIN roles r ON r.role_id = u.role_id
+     WHERE u.is_active AND r.role_name = 'Trainee' AND ($3::uuid IS NULL OR u.dept_id = $3)
+  )`;
+// $1 / $2 = the period's first and last day
+const IN_PERIOD = col => `${col} >= $1::date AND ${col} < $2::date + 1`;
+
+function gapAction({ unanswered, failRate, askRate, mostMissed }) {
+  const actions = [];
+  if (unanswered > 0) actions.push('Add or update an SOP that answers these questions');
+  if (failRate !== null && failRate >= analytics.QUIZ_GAP_FAIL_RATE) {
+    actions.push(mostMissed?.text
+      ? `Revise the lesson part behind the quiz question "${mostMissed.text}"`
+      : 'Revise the lesson and its quiz');
+  }
+  if ((askRate ?? 0) >= 0.15) actions.push('Clarify the course material: many trainees asked about it');
+  return actions.length ? actions.join('; ') : 'Keep watching';
+}
+
+async function knowledgeGapReport(query) {
+  const dept = query.departmentId ? await readDepartment(query.departmentId) : null;
+  const { from, to } = readPeriod(query, GAP_DEFAULT_DAYS);
+  const params = [from, to, dept?.id ?? null];
+
+  const [{ rows }, { rows: missed }] = await Promise.all([
+    db.query(
+      `WITH ${GAP_TRAINEES},
+       asked AS (
+         SELECT s.user_id, m.outcome, unnest(m.related_course_ids) AS course_id
+           FROM chat_messages m
+           JOIN chat_sessions s  ON s.session_id = m.session_id
+           JOIN gap_trainees t   ON t.user_id = s.user_id
+          WHERE m.sender_role = 'bot' AND ${IN_PERIOD('m.created_at')}
+       ),
+       chat AS (
+         SELECT course_id, COUNT(DISTINCT user_id)::int AS trainees_asked, COUNT(*)::int AS questions,
+                COUNT(*) FILTER (WHERE outcome <> 'answered')::int AS unanswered
+           FROM asked GROUP BY course_id
+       ),
+       quiz AS (
+         SELECT qa.course_id, COUNT(*)::int AS attempts, COUNT(*) FILTER (WHERE NOT qa.passed)::int AS failed
+           FROM quiz_attempts qa JOIN gap_trainees t ON t.user_id = qa.trainee_id
+          WHERE ${IN_PERIOD('qa.submitted_at')}
+          GROUP BY qa.course_id
+       ),
+       assigned AS (
+         SELECT c.course_id, COUNT(DISTINCT pa.trainee_id)::int AS assigned
+           FROM courses c
+           JOIN plan_assignments pa ON pa.plan_id = c.plan_id
+           JOIN gap_trainees t      ON t.user_id = pa.trainee_id
+          GROUP BY c.course_id
+       )
+       SELECT c.course_id, c.course_name, c.material_url, tp.plan_name,
+              COALESCE(a.assigned, 0) AS assigned,
+              COALESCE(ch.trainees_asked, 0) AS trainees_asked, COALESCE(ch.questions, 0) AS questions,
+              COALESCE(ch.unanswered, 0) AS unanswered,
+              COALESCE(q.attempts, 0) AS attempts, COALESCE(q.failed, 0) AS failed
+         FROM courses c
+         JOIN training_plans tp ON tp.plan_id = c.plan_id
+         LEFT JOIN assigned a   ON a.course_id = c.course_id
+         LEFT JOIN chat ch      ON ch.course_id = c.course_id
+         LEFT JOIN quiz q       ON q.course_id = c.course_id
+        WHERE ch.course_id IS NOT NULL OR q.failed > 0`,
+      params),
+    db.query(
+      `WITH ${GAP_TRAINEES}
+       SELECT qa.course_id, q.id AS question_id, COUNT(*)::int AS missed
+         FROM quiz_attempts qa
+         JOIN gap_trainees t ON t.user_id = qa.trainee_id
+         CROSS JOIN LATERAL unnest(qa.wrong_question_ids) AS q(id)
+        WHERE ${IN_PERIOD('qa.submitted_at')}
+        GROUP BY qa.course_id, q.id
+        ORDER BY missed DESC, q.id`,
+      params),
+  ]);
+
+  const gaps = rows.map((r) => {
+    const askRate = r.assigned > 0 ? Math.min(1, r.trainees_asked / r.assigned) : null;
+    // Same rule as the dashboard: a fail rate counts once there are enough attempts.
+    const failRate = r.attempts >= analytics.QUIZ_GAP_MIN_ATTEMPTS ? r.failed / r.attempts : null;
+    const top = missed.find(m => m.course_id === r.course_id);
+    const lesson = lessons.find(r.material_url);
+    const question = top && lesson ? lesson.questions.find(q => q.id === top.question_id) : null;
+    const mostMissed = top ? { text: question ? question.text : top.question_id, missed: top.missed } : null;
+    return {
+      topic: r.course_name,
+      plan: r.plan_name,
+      score: Math.min(100, Math.round(100 * Math.max(askRate ?? 0, failRate ?? 0)) + 10 * r.unanswered),
+      severity: analytics.gapSeverity(askRate, r.unanswered, failRate),
+      traineesAsked: r.trainees_asked,
+      askRate: askRate === null ? null : Math.round(askRate * 100),
+      unanswered: r.unanswered,
+      quizFailRate: r.attempts ? pct(r.failed, r.attempts) : null,
+      mostMissed: mostMissed ? `${mostMissed.text} (${mostMissed.missed}x)` : null,
+      action: gapAction({ unanswered: r.unanswered, failRate, askRate, mostMissed }),
+    };
+  }).sort((a, b) => b.score - a.score || a.topic.localeCompare(b.topic));
+
+  const SEVERITY_LABELS = { high: 'High', medium: 'Medium', low: 'Low' };
+  return {
+    filters: [dept && { label: 'Department', value: dept.label }, { label: 'Period', value: `${from} to ${to}` }],
+    summary: [
+      { label: 'Topics with signals', value: gaps.length, type: 'int' },
+      { label: 'High severity', value: gaps.filter(g => g.severity === 'high').length, type: 'int' },
+      { label: 'Questions linked', value: rows.reduce((s, r) => s + r.questions, 0), type: 'int' },
+      { label: 'Not answered', value: rows.reduce((s, r) => s + r.unanswered, 0), type: 'int' },
+      { label: 'Quiz attempts failed', value: rows.reduce((s, r) => s + r.failed, 0), type: 'int' },
+    ],
+    sections: [{
+      title: 'Knowledge gaps by topic',
+      columns: [
+        { key: 'topic', label: 'Topic (course)', type: 'text' },
+        { key: 'plan', label: 'Plan', type: 'text' },
+        { key: 'score', label: 'Gap score', type: 'int' },
+        { key: 'severity', label: 'Severity', type: 'status' },
+        { key: 'traineesAsked', label: 'Trainees asked', type: 'int' },
+        { key: 'askRate', label: 'Ask rate', type: 'pct' },
+        { key: 'unanswered', label: 'Not answered', type: 'int' },
+        { key: 'quizFailRate', label: 'Quiz fail rate', type: 'pct' },
+        { key: 'mostMissed', label: 'Most missed question', type: 'text' },
+        { key: 'action', label: 'Recommended action', type: 'text' },
+      ],
+      rows: gaps.map(g => ({ ...g, severity: SEVERITY_LABELS[g.severity] })),
+      empty: 'No AI Assistant questions or failed quizzes point at a course in this period.',
+    }],
+    notes: [
+      'Signals: trainees asking the AI Assistant about a course they are studying, questions the SOPs could not answer, and failed lesson quizzes.',
+      'Ask rate: trainees who asked about the course out of the trainees assigned to it.',
+      'Gap score (0-100): the higher of the ask rate and the quiz fail rate, plus 10 for each unanswered question. '
+        + `A quiz fail rate counts once a course has ${analytics.QUIZ_GAP_MIN_ATTEMPTS} or more attempts.`,
+      'Severity uses the same rule as the Trainer Overview card. Question text is never included; the most missed question comes from the lesson itself.',
+      `Default period: the last ${GAP_DEFAULT_DAYS} days.`,
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------
+// 8. User activity — sign-ins and audited actions per account (Admin)
+// ---------------------------------------------------------------------
+
+// 'PLAN_UPDATED' → 'Plan updated'
+const actionLabel = a => (a ? a.charAt(0) + a.slice(1).toLowerCase().replace(/_/g, ' ') : null);
+
+async function userActivity(query) {
+  const { from, to } = readPeriod(query);
+  const role = query.role ? readRole(query.role) : null;
+
+  const { rows } = await db.query(
+    `WITH acts AS (
+       SELECT a.actor_id,
+              COUNT(*) FILTER (WHERE a.action = 'LOGIN')::int                          AS logins,
+              COUNT(*) FILTER (WHERE a.action = 'LOGIN_FAILED')::int                   AS failed,
+              COUNT(*) FILTER (WHERE a.action NOT IN ('LOGIN', 'LOGIN_FAILED'))::int   AS actions
+         FROM audit_logs a
+        WHERE ${IN_PERIOD('a.created_at')}
+        GROUP BY a.actor_id
+     ),
+     top_action AS (
+       SELECT DISTINCT ON (a.actor_id) a.actor_id, a.action
+         FROM audit_logs a
+        WHERE ${IN_PERIOD('a.created_at')} AND a.action NOT IN ('LOGIN', 'LOGIN_FAILED')
+        GROUP BY a.actor_id, a.action
+        ORDER BY a.actor_id, COUNT(*) DESC, a.action
+     ),
+     last_login AS (
+       SELECT actor_id, MAX(created_at) AS at FROM audit_logs WHERE action = 'LOGIN' GROUP BY actor_id
+     )
+     SELECT u.full_name, u.email, r.role_name, d.dept_name, u.is_active,
+            (u.password_hash IS NULL) AS pending,
+            COALESCE(acts.logins, 0) AS logins, COALESCE(acts.failed, 0) AS failed,
+            COALESCE(acts.actions, 0) AS actions, ta.action AS top_action, ll.at AS last_active
+       FROM users u
+       JOIN roles r            ON r.role_id = u.role_id
+       LEFT JOIN departments d ON d.dept_id = u.dept_id
+       LEFT JOIN acts          ON acts.actor_id = u.user_id
+       LEFT JOIN top_action ta ON ta.actor_id = u.user_id
+       LEFT JOIN last_login ll ON ll.actor_id = u.user_id
+      WHERE ($3::text IS NULL OR r.role_name = $3)
+      ORDER BY COALESCE(acts.logins, 0) + COALESCE(acts.actions, 0) DESC, u.full_name`,
+    [from, to, role?.id ?? null]);
+
+  const statusOf = r => (!r.is_active ? 'Deactivated' : (r.pending ? 'Pending' : 'Active'));
+  return {
+    filters: [role && { label: 'Role', value: role.label }, { label: 'Period', value: `${from} to ${to}` }],
+    summary: [
+      { label: 'Accounts', value: rows.length, type: 'int' },
+      { label: 'Signed in during period', value: rows.filter(r => r.logins > 0).length, type: 'int' },
+      { label: 'Sign-ins', value: rows.reduce((s, r) => s + r.logins, 0), type: 'int' },
+      { label: 'Failed sign-ins', value: rows.reduce((s, r) => s + r.failed, 0), type: 'int' },
+      { label: 'Actions recorded', value: rows.reduce((s, r) => s + r.actions, 0), type: 'int' },
+    ],
+    sections: [{
+      title: 'Activity by account',
+      columns: [
+        { key: 'name', label: 'Name', type: 'text' },
+        { key: 'role', label: 'Role', type: 'text' },
+        { key: 'department', label: 'Department', type: 'text' },
+        { key: 'status', label: 'Status', type: 'status' },
+        { key: 'logins', label: 'Sign-ins', type: 'int' },
+        { key: 'failed', label: 'Failed sign-ins', type: 'int' },
+        { key: 'lastActive', label: 'Last active', type: 'datetime' },
+        { key: 'actions', label: 'Actions performed', type: 'int' },
+        { key: 'topAction', label: 'Most frequent action', type: 'text' },
+      ],
+      rows: rows.map(r => ({
+        name: r.full_name,
+        role: r.role_name,
+        department: r.dept_name,
+        status: statusOf(r),
+        logins: r.logins,
+        failed: r.failed,
+        lastActive: r.last_active,
+        actions: r.actions,
+        topAction: actionLabel(r.top_action),
+      })),
+      empty: 'No accounts match these filters.',
+    }],
+    notes: [
+      'From the audit log (FR2). Sign-ins and failed sign-ins are counted in the period; Last active is the latest sign-in ever.',
+      'Actions performed: audited changes made by the account (invites, plan and course edits, SOP uploads, report exports...), not page views.',
+      'Deactivated and pending accounts are included, because this report is about accounts.',
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------
+// 9. System health — the System Health checks plus sign-ins per day (Admin)
+// ---------------------------------------------------------------------
+
+const CHECK_LABELS = {
+  database: 'Database', migrations: 'Database migrations', sopIndex: 'SOP index', ai: 'AI services',
+  sentiment: 'Sentiment scoring', storage: 'File storage', accounts: 'Accounts', server: 'API server',
+};
+const HEALTH_LABELS = { ok: 'OK', warning: 'Warning', error: 'Error' };
+
+async function systemHealthReport(query) {
+  const { from, to } = readPeriod(query);
+  const [health, { rows: days }] = await Promise.all([
+    systemHealth.check(),
+    db.query(
+      `SELECT to_char(d, 'YYYY-MM-DD') AS day,
+              COUNT(*) FILTER (WHERE a.action = 'LOGIN')::int                       AS logins,
+              COUNT(*) FILTER (WHERE a.action = 'LOGIN_FAILED')::int                AS failed,
+              COUNT(DISTINCT a.actor_id) FILTER (WHERE a.action = 'LOGIN')::int     AS people
+         FROM generate_series($1::date, $2::date, INTERVAL '1 day') AS d
+         LEFT JOIN audit_logs a
+           ON a.created_at >= d AND a.created_at < d + INTERVAL '1 day'
+          AND a.action IN ('LOGIN', 'LOGIN_FAILED')
+        GROUP BY d
+        ORDER BY d DESC`,
+      [from, to]),
+  ]);
+  const s = health.checks.server;
+
+  return {
+    filters: [{ label: 'Period', value: `${from} to ${to}` }],
+    summary: [
+      { label: 'Overall status', value: HEALTH_LABELS[health.status], type: 'text' },
+      { label: 'API up since', value: s.startedAt, type: 'datetime' },
+      { label: 'Median response (ms)', value: s.apiLatencyMs?.p50 ?? null, type: 'text' },
+      { label: '95th percentile (ms)', value: s.apiLatencyMs?.p95 ?? null, type: 'text' },
+      { label: 'Server errors', value: s.serverErrors ?? 0, type: 'int' },
+      { label: 'Active users now', value: s.activeUsers ?? 0, type: 'int' },
+    ],
+    sections: [
+      {
+        title: 'Health checks',
+        columns: [
+          { key: 'check', label: 'Check', type: 'text' },
+          { key: 'status', label: 'Status', type: 'status' },
+          { key: 'details', label: 'Details', type: 'text' },
+        ],
+        rows: Object.entries(health.checks).map(([key, c]) => ({
+          check: CHECK_LABELS[key] || key,
+          status: HEALTH_LABELS[c.status],
+          details: c.message || 'No problems found.',
+        })),
+        empty: '',
+      },
+      {
+        title: 'Sign-ins per day',
+        columns: [
+          { key: 'day', label: 'Day', type: 'date' },
+          { key: 'logins', label: 'Sign-ins', type: 'int' },
+          { key: 'failed', label: 'Failed sign-ins', type: 'int' },
+          { key: 'people', label: 'People signed in', type: 'int' },
+        ],
+        rows: days.map(d => ({ day: d.day, logins: d.logins, failed: d.failed, people: d.people })),
+        empty: '',
+      },
+    ],
+    notes: [
+      'Response times, server errors and active users are measured in memory since the API last started '
+        + `(${s.requests ?? 0} requests); they are not stored, so the period applies to sign-ins only.`,
+      `Active users: signed-in people who used the app in the last ${s.activeWindowMinutes ?? 15} minutes.`,
+      'GP1 lists "Uptime %": that needs an outside monitor watching the server, so this report shows how long the API has been up instead.',
+      'Never includes secrets: for API keys the checks only say whether one is set.',
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------
 // Catalogue
 // ---------------------------------------------------------------------
 
+// Order follows GP1 Table 31, with Cohort Progress (one line per plan) first.
 const REPORTS = [
   {
     id: 'cohort-progress',
     title: 'Cohort Progress',
     description: 'Every trainee\'s progress on each assigned plan: completion, status, due date and last activity.',
     filters: ['planId', 'departmentId', 'status'],
+    roles: STAFF,
     build: cohortProgress,
   },
   {
+    id: 'trainee-progress',
+    title: 'Trainee Progress',
+    description: 'Course by course for one trainee or a department: completion, status, best quiz score and last activity.',
+    filters: ['traineeId', 'departmentId', 'from', 'to'],
+    periodDefaultDays: null,      // no dates = all time
+    roles: STAFF,
+    build: traineeProgressReport,
+  },
+  {
     id: 'plan-summary',
-    title: 'Plan Completion Summary',
-    description: 'One line per training plan: assignments, completions, overdue trainees and average rating.',
-    filters: [],
+    title: 'Plan & Course Completion',
+    description: 'Per plan and per course: enrolled, completed, incomplete, overdue, quiz pass rate and average rating.',
+    filters: ['planId'],
+    roles: STAFF,
     build: planSummary,
   },
   {
     id: 'feedback',
     title: 'Course Feedback & Sentiment',
-    description: 'Ratings and AI-scored comment sentiment per course. Comment text is not included.',
-    filters: ['planId'],
+    description: 'Ratings and AI-scored comment sentiment per course, for a period. Comment text is not included.',
+    filters: ['planId', 'from', 'to'],
+    periodDefaultDays: null,
+    roles: STAFF,
     build: feedbackReport,
+  },
+  {
+    id: 'knowledge-gaps',
+    title: 'Knowledge Gaps',
+    description: 'Topics trainees struggle with, from AI Assistant questions and failed quizzes, with a gap score and a suggested action.',
+    filters: ['departmentId', 'from', 'to'],
+    periodDefaultDays: GAP_DEFAULT_DAYS,
+    roles: STAFF,
+    build: knowledgeGapReport,
   },
   {
     id: 'roi',
     title: 'KPI & Training ROI',
     description: 'KPI changes before and after training, costs, benefit and ROI, with the calculation shown.',
-    filters: [],
+    filters: ['departmentId'],
+    roles: STAFF,
     build: roiReport,
   },
   {
@@ -593,12 +1131,37 @@ const REPORTS = [
     title: 'AI Assistant Usage',
     description: 'Questions asked per role, answer outcomes, courses asked about and most cited SOPs, for a period.',
     filters: ['from', 'to'],
+    periodDefaultDays: AI_DEFAULT_DAYS,
+    roles: STAFF,
     build: aiUsage,
+  },
+  {
+    id: 'user-activity',
+    title: 'User Activity',
+    description: 'Sign-ins, failed sign-ins, last active and audited actions per account, for a period.',
+    filters: ['role', 'from', 'to'],
+    periodDefaultDays: AI_DEFAULT_DAYS,
+    roles: ADMIN_ONLY,
+    build: userActivity,
+  },
+  {
+    id: 'system-health',
+    title: 'System Health',
+    description: 'Every System Health check, response times and errors since the API started, and sign-ins per day.',
+    filters: ['from', 'to'],
+    periodDefaultDays: AI_DEFAULT_DAYS,
+    roles: ADMIN_ONLY,
+    build: systemHealthReport,
   },
 ];
 
-function list() {
-  return REPORTS.map(({ id, title, description, filters }) => ({ id, title, description, filters }));
+// The reports this role may run.
+// periodDefaultDays: what an empty from/to means for that report (null =
+// all time), so the Reports page can say it under the date fields.
+function list(role) {
+  return REPORTS.filter(r => r.roles.includes(role))
+    .map(({ id, title, description, filters, periodDefaultDays = null, roles }) => (
+      { id, title, description, filters, periodDefaultDays, roles }));
 }
 
 function find(id) {
@@ -617,8 +1180,12 @@ function pickFilters(report, query) {
 }
 
 // → the report object described at the top of this file.
-async function build(id, query = {}) {
+// role is the signed-in user's role; a report for other roles is refused.
+async function build(id, query, role) {
   const report = find(id);
+  if (!report.roles.includes(role)) {
+    throw new HttpError(403, 'FORBIDDEN', `The ${report.title} report is for ${report.roles.join(' and ')}s only.`);
+  }
   const applied = pickFilters(report, query);
   const result = await report.build(applied);
   return {
@@ -633,4 +1200,4 @@ async function build(id, query = {}) {
   };
 }
 
-module.exports = { list, build, find, STATUSES, AI_DEFAULT_DAYS, AI_MAX_DAYS };
+module.exports = { list, build, find, STATUSES, ROLES, AI_DEFAULT_DAYS, AI_MAX_DAYS, GAP_DEFAULT_DAYS };

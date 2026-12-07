@@ -49,6 +49,7 @@ async function notify(queryable, { userId, message, link = null, eventKey = null
 // routes they depend on are easy to check (frontend/src/App.jsx).
 const links = {
   myPlan: planId => `/materials?plan=${planId}`,                  // Trainee: My Materials
+  myCourse: courseId => `/materials?course=${courseId}`,          // Trainee: opens the course (Phase 12)
   plan: planId => `/plans/${planId}`,                             // Trainer/Admin: Plan detail
   sopLibrary: () => '/admin/sop-library',
 };

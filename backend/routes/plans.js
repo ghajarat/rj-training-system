@@ -7,6 +7,7 @@
 //   PATCH  /api/plans/:id                           edit name, description, dates
 //   PUT    /api/plans/:id/order                     reorder the plan's courses  FR8
 //   DELETE /api/plans/:id                           delete (refused if in use)
+//   POST   /api/plans/:id/publish                   draft → published (Phase 12)
 //   POST   /api/plans/:id/assignments               assign trainees or a department FR8
 //   DELETE /api/plans/:id/assignments/:traineeId    unassign one trainee
 //   GET    /api/plans/:id/progress                  per-trainee progress         FR9
@@ -14,6 +15,11 @@
 // A plan is an ordered list of courses (courses.sequence_order) with a due
 // date (training_plans.end_date). Courses are added with POST /api/courses.
 // Every change writes an audit row in the same transaction (FR2).
+//
+// Phase 12 (GP1 Fig. 23 "Training Plan Draft → Published → Assigned"): a new
+// plan is a draft. It can be edited and given courses, but not assigned,
+// until it is published (which needs at least one course). Publishing is one
+// way: once trainees may have it, it is not hidden again.
 const express = require('express');
 const db = require('../db');
 const HttpError = require('../utils/httpError');
@@ -29,6 +35,7 @@ const {
 } = require('../utils/validate');
 
 const MAX_TRAINEES_PER_REQUEST = 500;
+const PLAN_STATUSES = ['draft', 'published'];
 
 const router = express.Router();
 
@@ -66,20 +73,28 @@ function assertDateOrder(startDate, dueDate) {
 // Plans
 // ---------------------------------------------------------------------
 
-// GET /api/plans?search=&page=&pageSize=
+// GET /api/plans?search=&status=draft|published&page=&pageSize=
 //   → { plans, pagination }   soonest due date first
 router.get('/', async (req, res) => {
   const q = req.query;
   const paging = parsePagination(q);
 
   const params = [];
-  let filter = 'TRUE';
+  const where = [];
   if (q.search !== undefined && String(q.search).trim()) {
     const search = String(q.search).trim();
     if (search.length > 100) throw new HttpError(400, 'VALIDATION', 'Search text is too long.');
     params.push(likePattern(search));
-    filter = `tp.plan_name ILIKE $1`;
+    where.push(`tp.plan_name ILIKE $${params.length}`);
   }
+  if (q.status !== undefined && q.status !== '') {
+    if (!PLAN_STATUSES.includes(q.status)) {
+      throw new HttpError(400, 'VALIDATION', 'Status must be draft or published.');
+    }
+    params.push(q.status);
+    where.push(`tp.status = $${params.length}`);
+  }
+  const filter = where.length ? where.join(' AND ') : 'TRUE';
 
   const count = await db.query(
     `SELECT COUNT(*)::int AS matched FROM training_plans tp WHERE ${filter}`, params);
@@ -97,6 +112,7 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/plans   { name, description?, startDate, dueDate }  →  201 { plan }   FR8
+// Always created as a draft (Phase 12): it has no courses yet.
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const name = readName(body.name);
@@ -107,8 +123,8 @@ router.post('/', async (req, res) => {
 
   const plan = await db.transaction(async (client) => {
     const { rows } = await client.query(
-      `INSERT INTO training_plans (created_by, plan_name, description, start_date, end_date)
-       VALUES ($1, $2, $3, $4, $5) RETURNING plan_id`,
+      `INSERT INTO training_plans (created_by, plan_name, description, start_date, end_date, status)
+       VALUES ($1, $2, $3, $4, $5, 'draft') RETURNING plan_id`,
       [req.user.id, name, description, startDate, dueDate]);
     const planId = rows[0].plan_id;
     await audit.record(client, {
@@ -179,6 +195,33 @@ router.patch('/:id', async (req, res) => {
         details: { planId: id, planName: next.name, changes },
       });
     }
+    return findPlanById(id, client);
+  });
+
+  res.json({ plan: toPlanDto(plan) });
+});
+
+// POST /api/plans/:id/publish  →  { plan }                           Phase 12
+// 409 PLAN_ALREADY_PUBLISHED, or PLAN_HAS_NO_COURSES (nothing to learn yet).
+router.post('/:id/publish', async (req, res) => {
+  const id = requireUuid(req.params.id, 'plan id');
+
+  const plan = await db.transaction(async (client) => {
+    const current = await lockPlan(client, id);
+    if (current.status === 'published') {
+      throw new HttpError(409, 'PLAN_ALREADY_PUBLISHED', 'This plan is already published.');
+    }
+    const { rows: [c] } = await client.query(
+      'SELECT COUNT(*)::int AS n FROM courses WHERE plan_id = $1', [id]);
+    if (c.n === 0) {
+      throw new HttpError(409, 'PLAN_HAS_NO_COURSES', 'Add at least one course before publishing this plan.');
+    }
+    await client.query("UPDATE training_plans SET status = 'published' WHERE plan_id = $1", [id]);
+    await audit.record(client, {
+      actorId: req.user.id,
+      action: audit.ACTIONS.PLAN_PUBLISHED,
+      details: { planId: id, planName: current.plan_name, courseCount: c.n },
+    });
     return findPlanById(id, client);
   });
 
@@ -301,6 +344,10 @@ router.post('/:id/assignments', async (req, res) => {
 
   const result = await db.transaction(async (client) => {
     const plan = await lockPlan(client, id);
+    if (plan.status !== 'published') {
+      throw new HttpError(409, 'PLAN_NOT_PUBLISHED',
+        'This plan is still a draft. Publish it before assigning trainees.');
+    }
     if (plan.past_due) {
       throw new HttpError(409, 'PLAN_PAST_DUE',
         'This plan’s due date has passed. Move the due date before assigning anyone.');

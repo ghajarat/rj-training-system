@@ -4,6 +4,7 @@
 // with the refreshed { summary, plans }, so the caller can show the new
 // numbers without a second request.
 import api from './client';
+import { downloadFile } from './download';
 import { downloadMaterial } from './training';
 
 // The backend accepts exactly these steps (decision 1): 0 = started,
@@ -38,3 +39,12 @@ export const setLessonProgress = (courseId, sectionsRead) => api
 export const submitQuiz = (courseId, answers) => api
   .post(`/me/courses/${courseId}/quiz`, { answers })
   .then((r) => r.data);
+
+// ---------- Phase 12 ----------
+// Recent activity is read with useFetch('/me/activity').
+
+// Certificate of completion (PDF) for a plan I have completed.
+export const downloadCertificate = (plan) => downloadFile(
+  `/me/plans/${plan.planId}/certificate`,
+  `rj-certificate-${plan.planName}.pdf`,
+);

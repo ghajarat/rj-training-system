@@ -23,12 +23,23 @@ export function formatCell(value, type) {
   }
 }
 
-// Progress status labels as the backend writes them in reports.
+// Status labels as the backend writes them in reports: progress, and since
+// Phase 12 gap severity, health checks and account state.
 const STATUS_TONES = {
   Completed: 'success',
   Overdue: 'danger',
   'In progress': 'warning',
+  Started: 'warning',
   'Not started': 'neutral',
+  High: 'danger',
+  Medium: 'warning',
+  Low: 'neutral',
+  OK: 'success',
+  Warning: 'warning',
+  Error: 'danger',
+  Active: 'success',
+  Pending: 'accent',
+  Deactivated: 'neutral',
 };
 
 export const statusTone = (label) => STATUS_TONES[label] || 'neutral';

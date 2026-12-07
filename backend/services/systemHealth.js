@@ -14,11 +14,13 @@ const config = require('../config');
 const llm = require('./ai/llm');
 const materialFiles = require('./materialFiles');
 const sopFiles = require('./sopFiles');
+const requestStats = require('./requestStats');
 
 const MIGRATIONS_DIR = path.join(__dirname, '..', 'db', 'migrations');
 const SLOW_DB_MS = 500;                 // a simple query slower than this is a warning
 const FAILED_LOGINS_WARNING = 10;       // failed sign-ins in 24 h worth a look
 const SENTIMENT_BACKLOG_WARNING = 25;   // comments waiting for a score
+const SLOW_API_P95_MS = 1000;           // Phase 12: p95 of recent API requests above this is a warning
 const STARTED_AT = new Date();
 
 const RANK = { ok: 0, warning: 1, error: 2 };
@@ -70,6 +72,8 @@ async function sopIndex() {
     `SELECT d.status, COUNT(*)::int AS n FROM documents d GROUP BY d.status`);
   const count = s => rows.find(r => r.status === s)?.n ?? 0;
   const { rows: [chunks] } = await db.query('SELECT COUNT(*)::int AS n FROM embeddings');
+  // Phase 12: when the newest SOP was uploaded (User Management "Last sync").
+  const { rows: [latest] } = await db.query('SELECT MAX(upload_date) AS at FROM documents');
   const { rows: failedDocs } = await db.query(
     `SELECT doc_name AS title, error_message FROM documents WHERE status = 'failed' ORDER BY doc_name LIMIT 10`);
   const ready = count('ready');
@@ -89,6 +93,8 @@ async function sopIndex() {
     processing: count('processing'),
     failed,
     passages: chunks.n,
+    total: rows.reduce((sum, r) => sum + r.n, 0),
+    lastUploadAt: latest.at,
     failedDocuments: failedDocs.map(d => ({ title: d.title, reason: d.error_message })),
     message,
   };
@@ -197,15 +203,20 @@ async function accounts() {
   };
 }
 
+// Phase 12: also the live request numbers (services/requestStats.js).
 function server() {
   const mem = process.memoryUsage();
+  const live = requestStats.snapshot();
+  const slow = live.apiLatencyMs.p95 !== null && live.apiLatencyMs.p95 > SLOW_API_P95_MS;
   return {
-    status: 'ok',
+    status: slow ? 'warning' : 'ok',
     startedAt: STARTED_AT.toISOString(),
     uptimeSeconds: Math.round(process.uptime()),
     nodeVersion: process.version,
     memoryMb: Math.round(mem.rss / 1024 / 1024),
     environment: process.env.NODE_ENV || 'development',
+    ...live,
+    message: slow ? `Recent API requests are slow (p95 ${live.apiLatencyMs.p95} ms).` : null,
   };
 }
 

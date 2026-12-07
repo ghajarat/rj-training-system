@@ -250,6 +250,39 @@
   color: var(--color-text-muted);
 }
 
+/* Phase 12: stored quiz attempts */
+.quiz__attempts {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.quiz__attempts h4 {
+  margin: 0 0 6px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.quiz__attempts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quiz__attempts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: var(--font-size-sm);
+}
+
+.quiz__attempts strong {
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 640px) {
   .lesson__steps {
     grid-template-columns: repeat(2, 1fr);

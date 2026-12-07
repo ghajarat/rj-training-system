@@ -1,0 +1,176 @@
+/* SVG charts (ColumnChart, BubbleChart). Design tokens only. Marks use the
+   accent (one series); grid and axes are hairlines one step off the surface;
+   text uses the text colours, never the data colour. */
+
+.chart {
+  position: relative;
+  margin: 0;
+}
+
+.chart__plot {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.chart__plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.chart__grid {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.chart__axis {
+  stroke: var(--color-border-strong);
+  stroke-width: 1;
+}
+
+.chart__tick {
+  fill: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__title {
+  fill: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.chart__value,
+.chart__label {
+  fill: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.chart__label {
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.chart__column {
+  fill: var(--color-accent);
+}
+
+.chart__column.is-active {
+  fill: var(--color-accent-hover);
+}
+
+.chart__band {
+  fill: var(--color-primary-faint);
+}
+
+.chart__bubble {
+  fill: var(--color-accent);
+  fill-opacity: 0.85;
+  stroke: var(--color-surface);
+  stroke-width: 2;
+}
+
+.chart__bubble.is-active {
+  fill: var(--color-accent-hover);
+  fill-opacity: 1;
+}
+
+/* Invisible hit areas: bigger than the marks, focusable for the keyboard. */
+.chart__hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.chart__hit:focus {
+  outline: none;
+}
+
+.chart__hit:focus-visible {
+  stroke: var(--color-accent);
+  stroke-width: 2;
+}
+
+.chart__caption {
+  margin: 6px 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* Tooltip: the value leads, the label follows. */
+.chart-tip {
+  position: absolute;
+  z-index: 5;
+  min-width: 120px;
+  max-width: 220px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 4px 14px var(--color-shade);
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+}
+
+.chart-tip__title {
+  margin: 0 0 4px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.chart-tip__row {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.chart-tip__row span {
+  color: var(--color-text-muted);
+}
+
+/* Chart / Table switch, top right of the chart */
+.chart-view {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
+.chart-view button {
+  padding: 3px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.chart-view button.is-current {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-dark);
+}
+
+.chart-view button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.chart-table {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.chart-table th[scope='row'] {
+  font-weight: 500;
+  text-align: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chart__column,
+  .chart__bubble {
+    transition: fill 0.12s;
+  }
+}

@@ -36,6 +36,9 @@ const ACTIONS = Object.freeze({
   REPORT_EXPORTED: 'REPORT_EXPORTED',
   // Phase 10 — FR20 Assistant log. The filters used go in `details`.
   ASSISTANT_LOG_VIEWED: 'ASSISTANT_LOG_VIEWED',
+  // Phase 12 — Settings (own password) and Draft → Published plans (GP1 Fig. 23).
+  PASSWORD_CHANGED: 'PASSWORD_CHANGED',
+  PLAN_PUBLISHED: 'PLAN_PUBLISHED',
 });
 
 const ACTION_VALUES = Object.values(ACTIONS);

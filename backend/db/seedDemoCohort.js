@@ -16,16 +16,20 @@
 //   - 36 trainees: Cabin Crew 16, Customer Service 10, Ground Operations 10
 //     (sign in with the same seed password, e.g. reem.abbadi@rj.com)
 //   - one more plan for Ground Operations (Ramp Operations Safety)
+//   - one draft plan, not assigned (Phase 12: shows Draft → Publish)
 //   - assignments and progress that depend on how far each plan has run and
 //     on an "engagement" level per trainee, so a few trainees fall behind
 //   - feedback with ratings and comments; the comments' sentiment_score is
 //     pre-filled (the 4 comments from db/seed.js are left for the AI to score)
+//   - quiz attempts on the three lessons (Phase 12): passes, and fails
+//     that cluster on a few hard questions (knowledge gaps, Avg. Quiz Score)
 //   - AI Assistant sessions from the last 30 days, linked to courses, so
 //     Trainer Overview shows knowledge gaps
 //   - LOGIN rows in audit_logs (User Management "Last active")
 require('dotenv').config();
 const bcrypt = require('bcrypt');
 const db = require('./index');
+const lessons = require('../services/lessons');
 
 const SEED_PASSWORD = process.env.SEED_PASSWORD || 'RJtraining#2026';
 const DAY = 86400000;
@@ -68,6 +72,15 @@ const DEPARTMENT_PLANS = {
   'Cabin Crew': ['Cabin Safety Recurrent 2026', 'Aviation Security Refresher'],
   'Customer Service': ['Customer Service Excellence', 'Aviation Security Refresher'],
   'Ground Operations': ['Ramp Operations Safety', 'Aviation Security Refresher'],
+};
+
+// Phase 12 (GP1 Fig. 23): a plan still being prepared. Added last, after
+// every random draw, so the rest of the cohort is unchanged.
+const DRAFT_PLAN = {
+  name: 'Winter Operations Readiness',
+  description: 'De-icing coordination and safe ramp work in cold weather.',
+  start: 14, end: 75,
+  courses: [['Aircraft De-icing Basics', 35], ['Cold Weather Ramp Safety', 30]],
 };
 
 const NEW_PLAN = {
@@ -305,7 +318,7 @@ async function main() {
     // ---- Feedback ------------------------------------------------------
     let feedbackCount = 0;
     for (const person of people) {
-      for (const { course, pct } of person.started) {
+      for (const { course, pct, when } of person.started) {
         if (pct < 50 || !chance(0.6)) continue;
         const quality = COURSE_QUALITY[course.name] ?? 3.8;
         const rating = Math.max(1, Math.min(5, Math.round(quality + between(-1.1, 1.1))));
@@ -318,11 +331,61 @@ async function main() {
           const [lo, hi] = SCORE_RANGE[mood];
           score = Math.round(between(lo, hi) * 100) / 100;
         }
+        // Given just after the trainee's last activity on the course.
         await client.query(
-          `INSERT INTO feedback (trainee_id, course_id, rating, comment, sentiment_score)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [person.id, course.id, rating, comment, score]);
+          `INSERT INTO feedback (trainee_id, course_id, rating, comment, sentiment_score, submitted_at)
+           VALUES ($1, $2, $3, $4, $5, LEAST(NOW(), $6::timestamptz + INTERVAL '20 minutes'))`,
+          [person.id, course.id, rating, comment, score, when]);
         feedbackCount += 1;
+      }
+    }
+
+    // ---- Quiz attempts on the three lessons (Phase 12) ------------------
+    // A separate generator, so adding this did not change any of the numbers
+    // drawn above (the cohort's progress and feedback stay the same).
+    const quizRandom = generator(4242);
+    const lessonByCourse = {};
+    (await client.query("SELECT course_id, material_url FROM courses WHERE material_url LIKE 'lesson:%'"))
+      .rows.forEach((c) => { lessonByCourse[c.course_id] = lessons.find(c.material_url); });
+    // Wrong answers are not spread evenly: these questions trip people up,
+    // so the knowledge-gap view has something real to point at.
+    const HARD = { 'in-flight-first-aid': ['q4'], 'rj-service-standards': ['q5'],
+      'managing-flight-disruptions': ['q1', 'q4'] };
+    const wrongIds = (lesson, howMany) => {
+      const ids = lesson.questions.map(q => q.id);
+      const weighted = [...ids, ...HARD[lesson.slug], ...HARD[lesson.slug], ...HARD[lesson.slug]];
+      const wrong = new Set();
+      while (wrong.size < howMany) wrong.add(weighted[Math.floor(quizRandom() * weighted.length)]);
+      return ids.filter(id => wrong.has(id));
+    };
+    let quizCount = 0;
+    const addAttempt = async (personId, courseId, lesson, wrongCount, at) => {
+      const total = lesson.questions.length;
+      const score = total - wrongCount;
+      await client.query(
+        `INSERT INTO quiz_attempts (trainee_id, course_id, score, total, passed, wrong_question_ids, submitted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [personId, courseId, score, total, score >= lesson.passMark, wrongIds(lesson, wrongCount), at]);
+      quizCount += 1;
+    };
+    for (const person of people) {
+      for (const { course, pct, when } of person.started) {
+        const lesson = lessonByCourse[course.id];
+        if (!lesson || pct < 75) continue;
+        // Managing Flight Disruptions is the hard one (it also has the lowest rating).
+        const failChance = lesson.slug === 'managing-flight-disruptions' ? 0.55 : 0.25;
+        if (pct === 100) {
+          // Passed (100 % means the quiz was passed), maybe after one or two fails.
+          const fails = quizRandom() < failChance ? 1 + (quizRandom() < 0.3 ? 1 : 0) : 0;
+          for (let i = fails; i > 0; i -= 1) {
+            await addAttempt(person.id, course.id, lesson, 2 + Math.floor(quizRandom() * 2),
+              new Date(when.getTime() - i * (3 + quizRandom() * 20) * 3600000));
+          }
+          await addAttempt(person.id, course.id, lesson, quizRandom() < 0.55 ? 0 : 1, when);
+        } else if (quizRandom() < failChance + 0.15) {
+          // All sections read, quiz tried and failed: still to pass.
+          await addAttempt(person.id, course.id, lesson, 2 + Math.floor(quizRandom() * 2), when);
+        }
       }
     }
 
@@ -381,9 +444,20 @@ async function main() {
         [person.id, new Date(at.getTime() - 5 * 60000)]);
     }
 
+    // ---- A draft plan (Phase 12) ----------------------------------------------
+    const { plan_id: draftPlan } = await one(
+      `INSERT INTO training_plans (created_by, plan_name, description, start_date, end_date, status)
+       VALUES ($1, $2, $3, CURRENT_DATE + $4::int, CURRENT_DATE + $5::int, 'draft') RETURNING plan_id`,
+      [trainer.user_id, DRAFT_PLAN.name, DRAFT_PLAN.description, DRAFT_PLAN.start, DRAFT_PLAN.end]);
+    for (const [i, [name, minutes]] of DRAFT_PLAN.courses.entries()) {
+      await client.query(
+        'INSERT INTO courses (plan_id, course_name, duration, sequence_order) VALUES ($1, $2, $3, $4)',
+        [draftPlan, name, minutes, i + 1]);
+    }
+
     await client.query('COMMIT');
-    console.log(`\nDemo cohort added: ${people.length} trainees, 1 plan, ${feedbackCount} feedback, `
-      + `${questionCount} AI Assistant questions, ${kpis.length} KPIs.`);
+    console.log(`\nDemo cohort added: ${people.length} trainees, 1 plan + 1 draft, ${feedbackCount} feedback, `
+      + `${quizCount} quiz attempts, ${questionCount} AI Assistant questions, ${kpis.length} KPIs.`);
     console.log('  Cohort trainees use the same password, e.g. reem.abbadi@rj.com');
   } catch (err) {
     await client.query('ROLLBACK');

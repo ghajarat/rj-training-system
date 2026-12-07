@@ -8,8 +8,17 @@
 //
 // Filters per report (anything else is ignored):
 //   cohort-progress   planId, departmentId, status
-//   feedback          planId
+//   trainee-progress  traineeId, departmentId, from, to (optional)       Phase 12
+//   plan-summary      planId                                            Phase 12
+//   feedback          planId, from, to (optional)
+//   knowledge-gaps    departmentId, from, to (default the last 90 days)  Phase 12
+//   roi               departmentId                                      Phase 12
 //   ai-usage          from, to (YYYY-MM-DD; default the last 30 days)
+//   user-activity     role, from, to (default 30 days)        Admin only, Phase 12
+//   system-health     from, to (default 30 days)              Admin only, Phase 12
+//
+// The catalogue lists only the reports the user's role may run; asking for
+// an Admin-only report as a Trainer answers 403.
 //
 // Read-only. Each export is written to the audit log (REPORT_EXPORTED), since
 // a file with trainee data is leaving the system.
@@ -27,11 +36,11 @@ router.use(authenticate, authorize('Trainer', 'Admin'));
 const FORMATS = ['pdf', 'csv'];
 
 router.get('/', (req, res) => {
-  res.json({ reports: reports.list() });
+  res.json({ reports: reports.list(req.user.role) });
 });
 
 router.get('/:id', async (req, res) => {
-  res.json(await reports.build(req.params.id, req.query));
+  res.json(await reports.build(req.params.id, req.query, req.user.role));
 });
 
 router.get('/:id/export', async (req, res) => {
@@ -39,7 +48,7 @@ router.get('/:id/export', async (req, res) => {
   if (!FORMATS.includes(format)) {
     throw new HttpError(400, 'VALIDATION', 'format must be pdf or csv.');
   }
-  const report = await reports.build(req.params.id, req.query);
+  const report = await reports.build(req.params.id, req.query, req.user.role);
   const body = format === 'pdf'
     ? await reportExport.toPdf(report, { generatedBy: req.user.name })
     : reportExport.toCsv(report);
