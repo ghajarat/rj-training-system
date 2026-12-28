@@ -5,97 +5,50 @@
 // Decisions against the design: no "Export" button and no "quiz me" tip
 // (no requirement asks for them). The design's settings gear is left out.
 //
-// A new conversation is only created on the server when its first question
-// is sent, so pressing "New chat" never leaves empty conversations behind.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// Loading and sending live in useChat, shared with the small chat window on
+// every other page (ChatWidget). /assistant?session=<id> opens a conversation
+// directly; the chat window uses it to continue here.
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
-import { createSession, deleteSession, getMessages, sendMessage } from '../../api/chat';
+import { deleteSession } from '../../api/chat';
 import Button from '../../components/Button';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import Icon from '../../components/Icon';
-import useFetch from '../../hooks/useFetch';
 import { plural } from '../../utils/format';
 import PageHeader from '../PageHeader';
 import SessionList from './SessionList';
 import ChatThread from './ChatThread';
 import Composer from './Composer';
 import AssistantSidePanel from './AssistantSidePanel';
+import useChat from './useChat';
 import './assistant.css';
 
 export default function AIAssistant() {
-  const sessions = useFetch('/chat/sessions');
-  const [activeId, setActiveId] = useState(null);
-  const [thread, setThread] = useState({ messages: [], loading: false, error: null });
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState(null);
-  const [draft, setDraft] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeId, setActiveId] = useState(() => searchParams.get('session'));
+  const chat = useChat({ sessionId: activeId, onSessionChange: setActiveId });
+  const { sessions, sessionList, activeSession, documentCount, thread, sending } = chat;
   const [historyOpen, setHistoryOpen] = useState(false); // phone width only
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
-  const loadToken = useRef(0);
 
-  const sessionList = sessions.data?.sessions || [];
-  const documentCount = sessions.data?.documentCount;
-  const activeSession = sessionList.find((s) => s.id === activeId) || null;
-
-  const loadSession = useCallback(async (id) => {
-    const token = ++loadToken.current;
-    setThread({ messages: [], loading: true, error: null });
-    try {
-      const { messages } = await getMessages(id);
-      if (token === loadToken.current) setThread({ messages, loading: false, error: null });
-    } catch (err) {
-      if (token === loadToken.current) setThread({ messages: [], loading: false, error: getErrorMessage(err) });
-    }
-  }, []);
+  // Once another conversation is chosen, the one named in the URL is outdated.
+  const clearLink = () => {
+    if (searchParams.has('session')) setSearchParams({}, { replace: true });
+  };
 
   const openSession = (id) => {
-    setActiveId(id);
-    setSendError(null);
+    chat.openSession(id);
+    clearLink();
     setHistoryOpen(false);
-    loadSession(id);
   };
 
   const newChat = () => {
-    loadToken.current += 1;
-    setActiveId(null);
-    setThread({ messages: [], loading: false, error: null });
-    setSendError(null);
+    chat.newChat();
+    clearLink();
     setHistoryOpen(false);
-  };
-
-  // The question is shown at once; the server's copy replaces it when the
-  // answer arrives. On failure it is taken back out and returned to the box.
-  const send = async (text) => {
-    if (sending) return;
-    setSending(true);
-    setSendError(null);
-    const pending = { id: 'pending', role: 'user', text, createdAt: new Date().toISOString(), pending: true };
-    setThread((t) => ({ ...t, messages: [...t.messages, pending] }));
-    setDraft('');
-
-    let sessionId = activeId;
-    try {
-      if (!sessionId) {
-        sessionId = (await createSession()).id;
-        loadToken.current += 1;
-        setActiveId(sessionId);
-      }
-      const result = await sendMessage(sessionId, text);
-      setThread((t) => ({
-        ...t,
-        messages: [...t.messages.filter((m) => !m.pending), result.userMessage, result.message],
-      }));
-      sessions.reload();
-    } catch (err) {
-      setThread((t) => ({ ...t, messages: t.messages.filter((m) => !m.pending) }));
-      setDraft(text);
-      setSendError(getErrorMessage(err));
-      if (sessionId !== activeId) sessions.reload();
-    } finally {
-      setSending(false);
-    }
   };
 
   const confirmDelete = async () => {
@@ -170,15 +123,15 @@ export default function AIAssistant() {
             messages={thread.messages}
             loading={thread.loading}
             error={thread.error}
-            onRetryLoad={() => loadSession(activeId)}
+            onRetryLoad={chat.reloadThread}
             sending={sending}
-            sendError={sendError}
-            onDismissError={() => setSendError(null)}
+            sendError={chat.sendError}
+            onDismissError={chat.dismissError}
             documentCount={documentCount}
-            onExample={send}
+            onExample={chat.send}
           />
 
-          <Composer value={draft} onChange={setDraft} onSend={send} sending={sending} />
+          <Composer value={chat.draft} onChange={chat.setDraft} onSend={chat.send} sending={sending} />
         </div>
 
         <AssistantSidePanel answer={lastAnswer} />

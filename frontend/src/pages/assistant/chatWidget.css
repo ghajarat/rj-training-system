@@ -1,0 +1,123 @@
+/* The small chat window and its round button (ChatWidget.jsx).
+   Messages, sources and question box are styled in assistant.css.
+   Layer 15: above the page, below the top bar (20) so its dropdowns open over
+   the window, and below the phone menu (25–30). */
+
+.chat-button {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--color-accent);
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-accent);
+  box-shadow: 0 8px 24px var(--color-overlay);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.chat-button:hover {
+  background: var(--color-primary-hover);
+}
+
+.chat-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.chat-window {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  height: min(560px, calc(100vh - var(--topbar-height) - 40px));
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 8px 24px var(--color-overlay);
+  animation: chat-window-in 150ms ease-out;
+}
+
+@keyframes chat-window-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+.chat-window .assistant__head {
+  padding: 12px 14px;
+}
+
+.chat-window .assistant__head-text {
+  flex: 1;
+}
+
+.chat-window .assistant__head-text span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-window__actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* The full page's narrow layout, at every screen width. */
+.chat-window .chat {
+  padding: 14px;
+}
+
+.chat-window .composer {
+  padding: 10px 14px 12px;
+}
+
+.chat-window .message__body {
+  max-width: 90%;
+}
+
+.chat-window .message .assistant__avatar {
+  display: none;
+}
+
+.chat-window .chat-empty {
+  margin: 8px auto;
+}
+
+.chat-window .chat-empty__examples {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+/* Room under the page, so its last row can be scrolled clear of the button. */
+.shell__content.shell__content--chat-button {
+  padding-bottom: 96px;
+}
+
+/* Phone width (NFR10): the window fills the space under the top bar. */
+@media (max-width: 560px) {
+  .chat-button {
+    right: 16px;
+    bottom: 16px;
+  }
+
+  .chat-window {
+    inset: calc(var(--topbar-height) + 8px) 8px 8px;
+    width: auto;
+    height: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-button { transition: none; }
+  .chat-window { animation: none; }
+}

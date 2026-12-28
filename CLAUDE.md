@@ -135,6 +135,8 @@ Express 5 forwards errors thrown in async handlers to the error handler, so rout
 | `src/pages/training/LessonReader.jsx` | Phase 11: inside `CourseModal` for `material.type === 'lesson'` (replaces material + step picker): progress bar, Section 1–3 / Quiz steps, Next saves the section, quiz marked on the server (+ `lesson.css`). |
 | `src/api/chat.js`, `src/api/documents.js` | Phase 5: chat sessions/messages (60 s timeout); SOP upload/update/re-index/delete and `openDocument` (blob in a new tab). |
 | `src/pages/assistant/` | Phase 5, all roles, `/assistant`: `AIAssistant` (state; a session is created on the first question), `SessionList`, `ChatThread` (bubbles, `[n]` markers, typing indicator, empty state with examples, refused / not-found styles), `Citations`, `Composer` (Enter / Shift+Enter), `AssistantSidePanel` (sources of the last answer, related courses), `sources.js`, `assistant.css`. |
+| `src/pages/assistant/ChatWidget.jsx` | Phase 13: small chat window on every signed-in page (round button bottom right, + `chatWidget.css`), rendered once by `AppShell`, hidden on `/assistant`. Reuses `ChatThread` and `Composer`. |
+| `src/pages/assistant/useChat.js` | Phase 13: load / send / new chat for one conversation, shared by `AIAssistant` and `ChatWidget`; the caller keeps the session id. |
 | `src/pages/analytics/` | Phase 7: `TrainerOverview` (`/trainer`, Trainer), `AnalyticsRoi` (`/analytics`, Trainer + Admin), `analytics.css`. Shared components added: `StatCard`, `SentimentGauge` (SVG), `StackedBar`. `utils/format.js` gained `formatMoney`, `formatChange`. Phase 12: Trainer Overview shows Avg. Quiz Score + pass rate and quiz details on gap rows; Analytics has Completion Trend (`ColumnChart`) and Cost vs Outcome (`BubbleChart`). |
 | `src/pages/reports/` | Phase 8 (FR17), `/reports`, Trainer + Admin: `Reports` (report picker, filters, preview, Export PDF / CSV; report and filters live in the URL, e.g. `?report=roi`), `reportFormat.js`, `reports.css`. `src/api/reports.js` downloads the file. Trainer Overview "Cohort report" and Analytics "Export" link here. Phase 12: nine reports from the catalogue (`GET /api/reports`), User Activity and System Health shown to Admins only; date filters start from the report's `periodDefaultDays`. |
 | `src/layout/NotificationBell.jsx` | Phase 9: top-bar bell with unread badge and dropdown (newest 8, mark all read, click = mark read + open link). Polls every 60 s and on tab focus. |
@@ -341,9 +343,18 @@ Sidebar items not yet routed:
 - Search returns only what the role may already see (NFR07). Settings shows `.env` values read-only to Admins; keys only as set / not set.
 - Design differences: Active Sessions → Active users; no "+18 % vs avg"; Settings, Help and Certifications have no screenshot and follow the existing page style.
 
+## Agreed for Phase 13 (Small chat window, FR10–FR12)
+
+- The round button from Trainee_dashboard.png, bottom right, on every signed-in page for all roles except `/assistant`. Frontend only: no API, schema or package change; same endpoints, so the same sign-in check, own-sessions rule and rate limit.
+- The conversation follows the user between pages and is saved in the normal history. After visiting `/assistant` it is reloaded from the server; if it was deleted there, the window starts a new chat. A browser refresh starts a new chat.
+- "Open full page" → `/assistant?session=<id>`. The id is dropped from the URL when another conversation is chosen.
+- Not a modal: the page stays usable, and an arriving answer does not take the focus from another field. Real modals (including the lesson and quiz window) make it inert, so it cannot be used during a quiz without leaving it.
+- Phone width: the window fills the space under the top bar and closes when the user goes to another page.
+- No related courses in the small window; they are on the full page.
+
 ## Branches
 
-- feature/phase3-rag-spike holds the RAG spike (backend/spikes/rag/). It stays on its own branch and is not merged into dev. Its eval output (last-eval.json) is gitignored. Phase 7 is on feature/phase7-analytics, branched from feature/phase6-recommendations (Phase 6 was not yet merged into dev). Phase 8 is on feature/phase8-reports, branched from feature/phase7-analytics. Phase 9 is on feature/phase9-notifications, branched from feature/phase8-reports. Phase 10 is on feature/phase10-testing, branched from feature/phase9-notifications. Phase 11 (lessons) is on feature/phase11-lessons, branched from feature/phase10-testing. Phase 12 (GP1 alignment) is on feature/phase12-gp1-alignment, branched from feature/phase11-lessons. Phase 5 (feature/phase5-chatbot) reuses its chunker, prompt and fake mode in `services/rag/` and `services/ai/`.
+- feature/phase3-rag-spike holds the RAG spike (backend/spikes/rag/). It stays on its own branch and is not merged into dev. Its eval output (last-eval.json) is gitignored. Phase 7 is on feature/phase7-analytics, branched from feature/phase6-recommendations (Phase 6 was not yet merged into dev). Phase 8 is on feature/phase8-reports, branched from feature/phase7-analytics. Phase 9 is on feature/phase9-notifications, branched from feature/phase8-reports. Phase 10 is on feature/phase10-testing, branched from feature/phase9-notifications. Phase 11 (lessons) is on feature/phase11-lessons, branched from feature/phase10-testing. Phase 12 (GP1 alignment) is on feature/phase12-gp1-alignment, branched from feature/phase11-lessons. Phase 13 (small chat window) is on feature/phase13-chat-widget, branched from feature/phase12-gp1-alignment. Phase 5 (feature/phase5-chatbot) reuses its chunker, prompt and fake mode in `services/rag/` and `services/ai/`.
 
 ## Decisions for Phase 4
 

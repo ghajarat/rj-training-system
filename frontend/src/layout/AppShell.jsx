@@ -4,14 +4,18 @@
 // Phase 12: the top-bar search works (TopSearch), and the automatic sign-out
 // after 30 minutes without activity (NFR08) runs here, so it covers every
 // signed-in page and nothing else.
+//
+// Phase 13: the small chat window (ChatWidget) is on every page except the
+// AI Assistant page itself.
 import { useCallback, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import useIdleLogout, { IDLE_TIMEOUT_MINUTES } from '../auth/useIdleLogout';
 import BrandMark from '../components/BrandMark';
 import Button from '../components/Button';
 import Icon from '../components/Icon';
 import Modal from '../components/Modal';
+import ChatWidget from '../pages/assistant/ChatWidget';
 import NotificationBell from './NotificationBell';
 import TopSearch from './TopSearch';
 import { initials } from '../utils/format';
@@ -30,6 +34,7 @@ export default function AppShell() {
 
   const sections = navFor(user.role);
   const crumb = titleFor(pathname);
+  const onAssistantPage = Boolean(useMatch('/assistant'));
 
   const handleLogout = () => {
     logout();
@@ -119,10 +124,12 @@ export default function AppShell() {
           </div>
         </header>
 
-        <main className="shell__content">
+        <main className={`shell__content ${onAssistantPage ? '' : 'shell__content--chat-button'}`}>
           <Outlet />
         </main>
       </div>
+
+      <ChatWidget hidden={onAssistantPage} />
 
       <Modal
         open={idle.secondsLeft !== null}

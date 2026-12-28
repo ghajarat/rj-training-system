@@ -110,6 +110,8 @@ export default function ChatThread({
 
   useEffect(() => {
     const el = scrollRef.current;
+    // An empty chat starts at the top, so its heading is visible.
+    if (messages.length === 0 && !sendError) return;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [messages.length, sending, sendError]);
 
