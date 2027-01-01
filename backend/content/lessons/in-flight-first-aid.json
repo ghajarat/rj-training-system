@@ -1,0 +1,100 @@
+{
+  "slug": "in-flight-first-aid",
+  "title": "In-Flight First Aid",
+  "notice": "Demo material written for the RJ Training System project. It is fictional and is not an official Royal Jordanian procedure.",
+  "passMark": 4,
+  "sections": [
+    {
+      "heading": "1. Your role in a medical event",
+      "paragraphs": [
+        "At 11,000 metres the nearest hospital can be hours away. Until the aircraft lands, the cabin crew are the first responders. Your job is not to diagnose, but to keep the passenger safe, give basic first aid, and get the right information to the captain quickly.",
+        "Every medical event follows the same order: make the area safe, check the passenger, call for help, give first aid, and keep a written record. Working in this order stops the team from missing a step under pressure."
+      ],
+      "bullets": [
+        "Safety first: secure trolleys and loose items around the passenger before you kneel down.",
+        "Check responsiveness: speak to the passenger and gently tap their shoulders.",
+        "Call for help: one crew member stays with the passenger, another informs the senior cabin crew member, who informs the flight deck.",
+        "Ask for a medical volunteer: use the standard PA announcement and check the volunteer's credentials before accepting help."
+      ]
+    },
+    {
+      "heading": "2. Common conditions on board",
+      "paragraphs": [
+        "Most in-flight medical events are minor. Fainting is the most common: cabin altitude, dehydration and long periods of sitting all make it more likely. Lay the passenger flat if space allows, raise their legs, loosen tight clothing and give oxygen if they do not recover quickly.",
+        "Breathing difficulties, chest pain and allergic reactions are less common but more serious. Sit a passenger with breathing difficulty upright, give oxygen from the portable bottle, and ask whether they carry their own medication, such as an inhaler or an adrenaline auto-injector."
+      ],
+      "bullets": [
+        "Fainting: lie flat, legs raised, fresh air or oxygen, do not give food or drink until fully alert.",
+        "Choking: encourage coughing; if that fails, give up to five back blows, then up to five abdominal thrusts.",
+        "Nosebleed: lean forward (not back), pinch the soft part of the nose for ten minutes.",
+        "Burns from hot drinks: cool with cool running water or wet compresses for at least twenty minutes."
+      ]
+    },
+    {
+      "heading": "3. Cardiac arrest, the AED and reporting",
+      "paragraphs": [
+        "If a passenger is unresponsive and not breathing normally, start CPR at once: 30 chest compressions at a rate of 100 to 120 per minute, then 2 rescue breaths. Send a colleague for the automated external defibrillator (AED) and the emergency medical kit.",
+        "Switch the AED on and follow its voice prompts. Nobody must touch the passenger while it analyses the heart rhythm or delivers a shock. Continue CPR between shocks and do not stop until the passenger recovers, a doctor takes over, or you are too exhausted to continue.",
+        "After every medical event, complete the medical incident report before the end of the duty day. Record times, what was observed, what was given and who helped. Keep the passenger's details confidential and share them only with the people who need them."
+      ],
+      "bullets": [
+        "CPR ratio: 30 compressions to 2 breaths.",
+        "Compression rate: 100 to 120 per minute, about 5 to 6 cm deep for an adult.",
+        "AED: switch on, attach pads, stand clear when told, follow every prompt.",
+        "Report: complete it the same duty day and keep it confidential."
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "text": "A passenger collapses in the aisle. What should you do first?",
+      "options": [
+        "Start CPR immediately",
+        "Make the area safe and check whether the passenger responds",
+        "Make a PA announcement for a doctor",
+        "Fill in the medical incident report"
+      ],
+      "answer": 1,
+      "explanation": "Make the area safe and check responsiveness first; the other steps follow in order."
+    },
+    {
+      "id": "q2",
+      "text": "What is the most common medical event on board?",
+      "options": ["Cardiac arrest", "Allergic reaction", "Fainting", "Burns"],
+      "answer": 2,
+      "explanation": "Fainting is the most common event, helped by cabin altitude, dehydration and long sitting."
+    },
+    {
+      "id": "q3",
+      "text": "How should a passenger with a nosebleed be positioned?",
+      "options": [
+        "Leaning back with the head tilted up",
+        "Lying flat with legs raised",
+        "Leaning forward while pinching the soft part of the nose",
+        "Standing in the galley"
+      ],
+      "answer": 2,
+      "explanation": "Leaning forward stops blood running down the throat; pinch the soft part of the nose for ten minutes."
+    },
+    {
+      "id": "q4",
+      "text": "What is the CPR ratio of chest compressions to rescue breaths for an adult?",
+      "options": ["15 to 2", "30 to 2", "5 to 1", "10 to 1"],
+      "answer": 1,
+      "explanation": "Give 30 compressions, then 2 rescue breaths."
+    },
+    {
+      "id": "q5",
+      "text": "When must the medical incident report be completed?",
+      "options": [
+        "Only if the aircraft diverts",
+        "Within one week",
+        "Before the end of the same duty day",
+        "Only if the passenger asks for it"
+      ],
+      "answer": 2,
+      "explanation": "Every medical event is reported before the end of the duty day, while details are still fresh."
+    }
+  ]
+}

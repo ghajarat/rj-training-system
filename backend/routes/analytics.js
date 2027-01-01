@@ -3,7 +3,8 @@
 //   GET /api/analytics/overview
 //     → { summary, sentiment, plans, knowledgeGaps, trainees, definitions }
 //   GET /api/analytics/roi
-//     → { summary, kpis, sentimentByPlan, model }
+//     → { summary, kpis, sentimentByPlan, model,
+//         completionTrend, costVsOutcome }   (the last two: Phase 12)
 //
 // Read-only. All definitions live in services/analytics.js.
 const express = require('express');
@@ -19,7 +20,7 @@ router.get('/overview', async (req, res) => {
 });
 
 router.get('/roi', async (req, res) => {
-  res.json(await analytics.roi());
+  res.json(await analytics.roiDashboard());
 });
 
 module.exports = router;

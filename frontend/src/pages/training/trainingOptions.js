@@ -7,6 +7,7 @@ export const MATERIAL_INFO = {
   pptx: { label: 'PowerPoint', icon: 'layers' },
   mp4:  { label: 'Video',      icon: 'play' },
   link: { label: 'Web link',   icon: 'link' },
+  lesson: { label: 'Lesson',   icon: 'book' },   // Phase 11: read in the app, with a quiz
   none: { label: 'No material', icon: 'book' },
 };
 

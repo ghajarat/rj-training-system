@@ -1,7 +1,9 @@
 // My Trainees — progress across all plans, per trainee (FR9).
 // Overdue trainees are listed first so they are the first thing a trainer sees.
 // Clicking a trainee opens their plans and per-course progress.
+// Phase 12: ?search=<email> (from the top-bar search) fills the search box.
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Badge from '../../components/Badge';
 import Button from '../../components/Button';
 import Input from '../../components/Input';
@@ -16,10 +18,23 @@ import TraineeProgressModal from './TraineeProgressModal';
 import './training.css';
 
 export default function MyTrainees() {
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  const paramSearch = searchParams.get('search') || '';
+  const [search, setSearch] = useState(paramSearch);
   const [departmentId, setDepartmentId] = useState('');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(null);   // trainee whose detail is shown
+
+  // A top-bar search while this page is open changes only the URL: follow it.
+  const [seenParamSearch, setSeenParamSearch] = useState(paramSearch);
+  if (paramSearch !== seenParamSearch) {
+    setSeenParamSearch(paramSearch);
+    if (paramSearch) {
+      setSearch(paramSearch);
+      setDepartmentId('');
+      setPage(1);
+    }
+  }
 
   const debouncedSearch = useDebouncedValue(search.trim());
   const params = { page };

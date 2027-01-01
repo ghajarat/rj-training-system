@@ -10,6 +10,8 @@
 // Phase 4b (Trainer + Admin): /materials, /plans, /plans/:id, /trainees
 // Phase 5: /assistant (every role), /admin/sop-library (Admin)
 // Phase 7: /trainer (Trainer Overview), /analytics (Trainer + Admin)
+// Phase 10: /admin/assistant-log (Admin, FR20)
+// Phase 12: /settings and /help (every role)
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { useAuth } from './auth/useAuth';
@@ -24,7 +26,8 @@ import AnalyticsRoi from './pages/analytics/AnalyticsRoi';
 import SetPassword from './pages/SetPassword';
 import UserManagement from './pages/admin/UserManagement';
 import AuditLog from './pages/admin/AuditLog';
-import ComingSoon from './pages/ComingSoon';
+import Settings from './pages/settings/Settings';
+import Help from './pages/help/Help';
 import TrainingMaterials from './pages/training/TrainingMaterials';
 import TrainingPlans from './pages/training/TrainingPlans';
 import PlanDetail from './pages/training/PlanDetail';
@@ -32,6 +35,10 @@ import MyMaterials from './pages/training/MyMaterials';
 import MyTrainees from './pages/training/MyTrainees';
 import AIAssistant from './pages/assistant/AIAssistant';
 import SopLibrary from './pages/admin/SopLibrary';
+import SystemHealth from './pages/admin/SystemHealth';
+import AssistantLog from './pages/admin/AssistantLog';
+import Reports from './pages/reports/Reports';
+import Notifications from './pages/notifications/Notifications';
 
 const { TRAINEE, TRAINER, ADMIN } = ROLES;
 
@@ -67,12 +74,16 @@ export default function App() {
                 <Route path="/admin/users" element={<UserManagement />} />
                 <Route path="/admin/audit-log" element={<AuditLog />} />
                 <Route path="/admin/sop-library" element={<SopLibrary />} />
-                <Route path="/admin/system-health" element={<ComingSoon title="System Health" phase="Phase 8 · Reports" />} />
+                <Route path="/admin/system-health" element={<SystemHealth />} />
+                <Route path="/admin/assistant-log" element={<AssistantLog />} />
               </Route>
 
               <Route element={<ProtectedRoute roles={[TRAINEE, TRAINER, ADMIN]} />}>
                 <Route path="/materials" element={<MaterialsPage />} />
                 <Route path="/assistant" element={<AIAssistant />} />
+                <Route path="/notifications" element={<Notifications />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="/help" element={<Help />} />
               </Route>
 
               <Route element={<ProtectedRoute roles={[TRAINER, ADMIN]} />}>
@@ -80,11 +91,8 @@ export default function App() {
                 <Route path="/plans/:id" element={<PlanDetail />} />
                 <Route path="/trainees" element={<MyTrainees />} />
                 <Route path="/analytics" element={<AnalyticsRoi />} />
-                <Route path="/reports" element={<ComingSoon title="Reports" phase="Phase 8" />} />
+                <Route path="/reports" element={<Reports />} />
               </Route>
-
-              <Route path="/help" element={<ComingSoon title="Help & Resources" />} />
-              <Route path="/settings" element={<ComingSoon title="Settings" />} />
             </Route>
           </Route>
 

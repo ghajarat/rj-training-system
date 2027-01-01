@@ -10,6 +10,8 @@
 //   Cabin Safety Recurrent 2026    100, 100, 60, 0   course 1 = PDF, course 4 = web link,
 //                                                    feedback on courses 1 and 2
 //   Customer Service Excellence    30, 0, 0
+// Phase 11: Cabin course 3 and Customer Service courses 1 and 2 are lessons,
+// completed only by passing their quiz (test/lessons.test.js covers them).
 //   Aviation Security Refresher    100, 100          finished (due date passed)
 //   Ground Handling Fundamentals   0, 0              starts in 30 days: upcoming, never opened
 // Lina Saleh (trainee2@rj.com) has only Customer Service Excellence, all 100.
@@ -58,6 +60,19 @@ async function assignmentStatus(planName, email) {
     'SELECT status FROM plan_assignments WHERE plan_id = $1 AND trainee_id = $2',
     [plans[planName], ids[email]]);
   return rows[0]?.status;
+}
+
+// Phase 11: a lesson course is completed the real way: read every section,
+// then pass the quiz with the right answers.
+async function passLesson(agent, courseId) {
+  const lessons = require('../services/lessons');
+  const { rows: [c] } = await db.query('SELECT material_url FROM courses WHERE course_id = $1', [courseId]);
+  const lesson = lessons.find(c.material_url);
+  assert.equal((await agent.put(`/api/me/courses/${courseId}/lesson-progress`, { sectionsRead: 3 })).status, 200);
+  const res = await agent.post(`/api/me/courses/${courseId}/quiz`, { answers: lesson.questions.map(q => q.answer) });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.result.passed, true);
+  return res;
 }
 
 async function progressRow(email, courseId) {
@@ -230,17 +245,18 @@ test('updating my progress (FR5)', async (t) => {
   });
 
   await t.test('in progress, then completed; the response carries fresh totals', async () => {
-    let res = await omar().put(progressUrl(service()[1]), { completionPct: 50 });
-    assert.equal(findPlan(res.body, SERVICE).courses[1].status, 'in_progress');
-    res = await omar().put(progressUrl(service()[1]), { completionPct: 100 });
-    assert.equal(findPlan(res.body, SERVICE).courses[1].status, 'completed');
-    assert.equal(findPlan(res.body, SERVICE).completionPct, 43);   // floor((30 + 100 + 0) / 3)
+    // Course 3 (courses 1 and 2 are lessons, see passLesson).
+    let res = await omar().put(progressUrl(service()[2]), { completionPct: 50 });
+    assert.equal(findPlan(res.body, SERVICE).courses[2].status, 'in_progress');
+    res = await omar().put(progressUrl(service()[2]), { completionPct: 100 });
+    assert.equal(findPlan(res.body, SERVICE).courses[2].status, 'completed');
+    assert.equal(findPlan(res.body, SERVICE).completionPct, 43);   // floor((30 + 0 + 100) / 3)
     assert.equal(res.body.summary.completedCourses, 5);
   });
 
   await t.test('finishing every course completes the plan assignment', async () => {
-    await omar().put(progressUrl(service()[0]), { completionPct: 100 });
-    const res = await omar().put(progressUrl(service()[2]), { completionPct: 100 });
+    await passLesson(omar(), service()[0]);
+    const res = await passLesson(omar(), service()[1]);
     assert.equal(findPlan(res.body, SERVICE).status, 'completed');
     assert.equal(await assignmentStatus(SERVICE, 'trainee@rj.com'), 'completed');
   });
@@ -288,7 +304,7 @@ test('plan completion follows trainer changes (FR5)', async (t) => {
     assert.equal((await trainer().delete(`/api/plans/${plans[SERVICE]}/assignments/${ids['trainee@rj.com']}`)).status, 204);
     const gone = await omar().get(`/api/me/courses/${courses[SERVICE][0]}/material`);
     assert.equal(gone.body.error.code, 'COURSE_NOT_FOUND');
-    assert.equal((await omar().put(progressUrl(courses[SERVICE][0]), { completionPct: 50 })).status, 404);
+    assert.equal((await omar().put(progressUrl(courses[SERVICE][2]), { completionPct: 50 })).status, 404);
 
     const res = await trainer().post(`/api/plans/${plans[SERVICE]}/assignments`, { traineeIds: [ids['trainee@rj.com']] });
     assert.equal(res.status, 200);

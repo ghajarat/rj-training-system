@@ -200,7 +200,7 @@ export default function TrainingMaterials() {
         onCancel={closeDialog}
       >
         The course is removed from {dialog?.course?.planName}
-        {dialog?.course?.material?.type && dialog.course.material.type !== 'link' ? ' and its file is deleted' : ''}.
+        {dialog?.course?.material?.type && !['link', 'lesson'].includes(dialog.course.material.type) ? ' and its file is deleted' : ''}.
         Courses that trainees have already started cannot be deleted.
       </ConfirmDialog>
     </>
@@ -223,6 +223,9 @@ function MaterialCard({ course, onDownload, onEdit, onDelete }) {
         <span>Open link</span><Icon name="external" size={14} />
       </a>
     );
+  } else if (type === 'lesson') {
+    // Phase 11: read by trainees in the app; nothing to download.
+    primary = <span className="text-muted material-card__lesson-note"><Icon name="book" size={14} /> Read in the app, with a quiz</span>;
   } else if (type === 'none') {
     primary = <Button variant="ghost" size="sm" icon="upload" onClick={onEdit}>Add material</Button>;
   } else {

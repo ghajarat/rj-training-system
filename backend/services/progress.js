@@ -22,6 +22,7 @@
 // plan_assignments.status, kept in step by syncAssignmentStatus below.
 const db = require('../db');
 const materialFiles = require('./materialFiles');
+const notifications = require('./notifications');
 
 // Course status from a LEFT JOIN of progress aliased "pr".
 const COURSE_STATUS_SQL = `
@@ -194,21 +195,30 @@ async function traineeProgress(traineeId, queryable = db, { withFeedback = false
 //   - a trainer adds or deletes a course   (every trainee of the plan)
 //   - a trainee is assigned                (they may already have progress)
 // A plan with no courses stays 'active': there is nothing to complete.
+//
+// Only rows whose status really changes are updated, so RETURNING lists the
+// trainees who have just finished the plan. They get a "well done"
+// notification, and the plan's creator is told (Phase 9).
 async function syncAssignmentStatus(client, planId, traineeId = null) {
-  await client.query(
+  const { rows } = await client.query(
     `UPDATE plan_assignments pa
-        SET status = CASE WHEN s.total_courses > 0 AND s.completed_courses = s.total_courses
-                          THEN 'completed' ELSE 'active' END
+        SET status = s.new_status
        FROM (SELECT a.assign_id,
-                    COUNT(c.course_id) AS total_courses,
-                    COUNT(pr.progress_id) FILTER (WHERE pr.completion_pct = 100) AS completed_courses
+                    CASE WHEN COUNT(c.course_id) > 0
+                          AND COUNT(pr.progress_id) FILTER (WHERE pr.completion_pct = 100) = COUNT(c.course_id)
+                         THEN 'completed' ELSE 'active' END AS new_status
                FROM plan_assignments a
                LEFT JOIN courses c   ON c.plan_id = a.plan_id
                LEFT JOIN progress pr ON pr.course_id = c.course_id AND pr.trainee_id = a.trainee_id
               WHERE a.plan_id = $1 AND ($2::uuid IS NULL OR a.trainee_id = $2)
               GROUP BY a.assign_id) s
-      WHERE pa.assign_id = s.assign_id`,
+      WHERE pa.assign_id = s.assign_id
+        AND pa.status IS DISTINCT FROM s.new_status
+      RETURNING pa.trainee_id, pa.status`,
     [planId, traineeId]);
+
+  const finished = rows.filter(r => r.status === 'completed').map(r => r.trainee_id);
+  await notifications.plansCompleted(client, planId, finished);
 }
 
 module.exports = {

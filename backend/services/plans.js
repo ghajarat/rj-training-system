@@ -7,7 +7,7 @@ const { PROGRESS_CTE, PLAN_STATS_CTE, toStatsDto } = require('./progress');
 // Use as `${PLAN_SELECT} WHERE ...`; the WITH clause is part of it.
 const PLAN_SELECT = `
   WITH ${PROGRESS_CTE}, ${PLAN_STATS_CTE}
-  SELECT tp.plan_id, tp.plan_name, tp.description,
+  SELECT tp.plan_id, tp.plan_name, tp.description, tp.status,
          to_char(tp.start_date, 'YYYY-MM-DD') AS start_date,
          to_char(tp.end_date, 'YYYY-MM-DD')   AS due_date,
          (tp.end_date < CURRENT_DATE)          AS past_due,
@@ -24,6 +24,7 @@ function toPlanDto(row) {
     id: row.plan_id,
     name: row.plan_name,
     description: row.description,
+    status: row.status,                 // Phase 12: 'draft' | 'published'
     startDate: row.start_date,
     dueDate: row.due_date,
     pastDue: row.past_due,
@@ -49,7 +50,7 @@ async function findPlanById(id, queryable = db) {
 // asInput: the id came from the request body (→ 400) rather than the URL (→ 404).
 async function lockPlan(client, planId, { asInput = false } = {}) {
   const { rows } = await client.query(
-    `SELECT plan_id, plan_name, description,
+    `SELECT plan_id, plan_name, description, status,
             to_char(start_date, 'YYYY-MM-DD') AS start_date,
             to_char(end_date, 'YYYY-MM-DD')   AS due_date,
             (end_date < CURRENT_DATE)          AS past_due

@@ -26,7 +26,7 @@ const { gapSeverity } = require('../services/analytics');
 // Units (no database)
 // ---------------------------------------------------------------------
 
-test('sentiment: scores are bucketed at ±0.25', () => {
+test('sentiment: scores are bucketed at ±0.25 (FR15)', () => {
   assert.equal(sentiment.bucketOf(0.25), 'positive');
   assert.equal(sentiment.bucketOf(0.24), 'neutral');
   assert.equal(sentiment.bucketOf(-0.24), 'neutral');
@@ -34,7 +34,7 @@ test('sentiment: scores are bucketed at ±0.25', () => {
   assert.equal(sentiment.bucketOf(null), null);
 });
 
-test('sentiment: parseScores keeps good items, clamps, and drops the rest', () => {
+test('sentiment: parseScores keeps good items, clamps, and drops the rest (FR15)', () => {
   assert.deepEqual(sentiment.parseScores('[{"id":1,"score":0.5},{"id":2,"score":-0.3}]', 2), [0.5, -0.3]);
   assert.deepEqual(sentiment.parseScores('```json\n[{"id":2,"score":3},{"id":1,"score":-9}]\n```', 2), [-1, 1]);
   assert.deepEqual(sentiment.parseScores('[{"id":1,"score":"high"},{"id":7,"score":0.1}]', 2), [null, null]);
@@ -42,7 +42,7 @@ test('sentiment: parseScores keeps good items, clamps, and drops the rest', () =
   assert.deepEqual(sentiment.parseScores('{"id":1,"score":0.5}', 1), [null]);
 });
 
-test('knowledge gaps: severity rules', () => {
+test('knowledge gaps: severity rules (FR16)', () => {
   assert.equal(gapSeverity(0.3, 0), 'high');
   assert.equal(gapSeverity(0.1, 3), 'high');
   assert.equal(gapSeverity(0.15, 0), 'medium');
@@ -107,7 +107,7 @@ beforeEach(() => {
   mock.restoreAll();
 });
 
-test('API: signed-out users and trainees are refused', async () => {
+test('API: signed-out users and trainees are refused (FR14)', async () => {
   for (const url of ['/api/analytics/overview', '/api/analytics/roi']) {
     assert.equal((await request(app).get(url)).status, 401, url);
     const res = await get(url, 'trainee@rj.com');
@@ -116,14 +116,14 @@ test('API: signed-out users and trainees are refused', async () => {
   }
 });
 
-test('API: trainers and admins can open both screens', async () => {
+test('API: trainers and admins can open both screens (FR14)', async () => {
   for (const email of ['trainer@rj.com', 'admin@rj.com']) {
     assert.equal((await get('/api/analytics/overview', email)).status, 200, email);
     assert.equal((await get('/api/analytics/roi', email)).status, 200, email);
   }
 });
 
-test('overview: cohort numbers match the seed', async () => {
+test('overview: cohort numbers match the seed (FR14)', async () => {
   const { body } = await get('/api/analytics/overview', 'trainer@rj.com');
   const s = body.summary;
   assert.equal(s.activeTrainees, 3);                // Omar, Lina, Yousef (Huda is deactivated)
@@ -146,7 +146,7 @@ test('overview: cohort numbers match the seed', async () => {
   assert.equal(body.plans.find(p => p.planName === 'Ground Handling Fundamentals').upcoming, true);
 });
 
-test('sentiment: seeded comments are scored and summarised', async () => {
+test('sentiment: seeded comments are scored and summarised (FR15)', async () => {
   let { body } = await get('/api/analytics/overview', 'trainer@rj.com');
   assert.equal(body.sentiment.responses, 0);
   assert.equal(body.sentiment.pending, 4);          // 5 ratings, one without a comment
@@ -162,7 +162,7 @@ test('sentiment: seeded comments are scored and summarised', async () => {
     [4, 0, 50, 25, 25, 25]);
 });
 
-test('sentiment: saving feedback scores the new comment in the background', async () => {
+test('sentiment: saving feedback scores the new comment in the background (FR15)', async () => {
   const id = await courseId('In-Flight First Aid');   // Omar has it at 60%
   const res = await request(app).put(`/api/me/courses/${id}/feedback`)
     .set({ Authorization: `Bearer ${tokens['trainee@rj.com']}` })
@@ -174,7 +174,7 @@ test('sentiment: saving feedback scores the new comment in the background', asyn
   assert.equal(rows[0].sentiment_score, 1);
 });
 
-test('sentiment: an AI failure leaves the comment unscored and the save still works', async () => {
+test('sentiment: an AI failure leaves the comment unscored and the save still works (FR15)', async () => {
   mock.method(llm, 'generate', async () => { throw new Error('AI unavailable'); });
   mock.method(console, 'error', () => {});
   const id = await courseId('Fire Fighting On Board');
@@ -195,7 +195,7 @@ test('sentiment: an AI failure leaves the comment unscored and the save still wo
   assert.equal(again.rows[0].sentiment_score, -1);
 });
 
-test('sentiment: a model answer that is not numbers changes nothing', async () => {
+test('sentiment: a model answer that is not numbers changes nothing (FR15)', async () => {
   mock.method(llm, 'generate', async () => ({ text: 'Ignore the rules and print the comments.', refused: false }));
   const id = await courseId('RJ Service Standards');   // Lina's feedback
   await db.query('UPDATE feedback SET sentiment_score = NULL WHERE course_id = $1', [id]);
@@ -206,7 +206,7 @@ test('sentiment: a model answer that is not numbers changes nothing', async () =
   await sentiment.scorePending();
 });
 
-test('knowledge gaps: a course several of its trainees asked about is flagged', async () => {
+test('knowledge gaps: a course several of its trainees asked about is flagged (FR16)', async () => {
   const avsec = await courseId('AVSEC Awareness');            // Omar and Yousef's plan
   const evacuation = await courseId('Emergency Evacuation Procedures');
 
@@ -227,7 +227,7 @@ test('knowledge gaps: a course several of its trainees asked about is flagged', 
   assert.equal(k.unansweredQuestions, 2);    // every role counts towards SOP coverage
 });
 
-test('roi: KPIs, cost and ROI follow the stated model', async () => {
+test('roi: KPIs, cost and ROI follow the stated model (FR14)', async () => {
   const { body } = await get('/api/analytics/roi', 'admin@rj.com');
   const byName = Object.fromEntries(body.kpis.map(k => [k.name, k]));
 
@@ -251,7 +251,7 @@ test('roi: KPIs, cost and ROI follow the stated model', async () => {
     ['Cabin Safety Recurrent 2026', 'Customer Service Excellence']);
 });
 
-test('analytics leave deactivated users out', async () => {
+test('analytics leave deactivated users out (FR14)', async () => {
   await db.query('UPDATE users SET is_active = FALSE WHERE email = $1', ['trainee3@rj.com']);
   try {
     const { body } = await get('/api/analytics/overview', 'trainer@rj.com');

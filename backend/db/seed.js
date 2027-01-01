@@ -12,6 +12,8 @@
 // User Management screen shows every status (Phase 4a), plus audit rows.
 // Phase 4b: courses are ordered (sequence_order), one links to a web page,
 // one has a small demo PDF in uploads/materials/, and one plan is overdue.
+// Phase 11: three courses are lessons read in the app, with a quiz
+// (backend/content/lessons/).
 require('dotenv').config();
 const crypto = require('crypto');
 const fs = require('fs');
@@ -21,6 +23,8 @@ const db = require('./index');
 const { createSetupToken, expirySql, expiresHours } = require('../utils/setupToken');
 const materialFiles = require('../services/materialFiles');
 const sopFiles = require('../services/sopFiles');
+const notifications = require('../services/notifications');
+const lessons = require('../services/lessons');
 
 const SEED_PASSWORD = process.env.SEED_PASSWORD || 'RJtraining#2026';
 const BCRYPT_ROUNDS = 12;
@@ -35,7 +39,7 @@ async function main() {
     await client.query('BEGIN');
 
     await client.query(`
-      TRUNCATE audit_logs, notifications, kpis, chat_messages, chat_sessions, embeddings,
+      TRUNCATE quiz_attempts, audit_logs, notifications, kpis, chat_messages, chat_sessions, embeddings,
                documents, feedback, progress, courses, plan_assignments,
                training_plans, users, departments, roles
       RESTART IDENTITY CASCADE`);
@@ -170,6 +174,19 @@ async function main() {
     await client.query('UPDATE courses SET material_url = $1 WHERE course_id = $2',
       ['https://www.iata.org/en/publications/dgr/', courseIds['Cabin Safety Recurrent 2026'][3]]);
 
+    // Phase 11: lessons with a quiz. Seeded progress is kept as it was
+    // (e.g. 60 %); the lesson reader resumes from it (60 % = 2 sections read).
+    const lessonCourses = [
+      ['in-flight-first-aid',          courseIds['Cabin Safety Recurrent 2026'][2]],
+      ['rj-service-standards',         courseIds['Customer Service Excellence'][0]],
+      ['managing-flight-disruptions',  courseIds['Customer Service Excellence'][1]],
+    ];
+    for (const [slug, courseId] of lessonCourses) {
+      if (!lessons.find(lessons.toLessonUrl(slug))) throw new Error(`Lesson file missing: ${slug}.json`);
+      await client.query('UPDATE courses SET material_url = $1 WHERE course_id = $2',
+        [lessons.toLessonUrl(slug), courseId]);
+    }
+
     // ---- Assignments + progress ---------------------------------------
     const assign = async (traineeId, planName, completions) => {
       const allDone = completions.every(pct => pct === 100);
@@ -194,18 +211,37 @@ async function main() {
     await assign(trainee3, 'Aviation Security Refresher', [100, 20]);   // overdue
 
     // ---- Feedback (sentiment_score left NULL for the AI module) -------
+    // The last number is how many days ago it was given (Phase 12:
+    // feedback.submitted_at, so the Feedback report can filter by date).
     const cabin = courseIds['Cabin Safety Recurrent 2026'];
     const service = courseIds['Customer Service Excellence'];
     const fb = [
-      [trainee,  cabin[0],   5, 'Very clear walkthrough of the evacuation drills. The video scenarios helped a lot.'],
-      [trainee,  cabin[1],   3, 'Content was fine but the practical part felt rushed.'],
-      [trainee2, service[0], 4, 'Good overview of the service standards.'],
-      [trainee2, service[1], 2, 'Too theoretical — I wanted more real disruption cases.'],
-      [trainee2, service[2], 5, null],
+      [trainee,  cabin[0],   5, 'Very clear walkthrough of the evacuation drills. The video scenarios helped a lot.', 6],
+      [trainee,  cabin[1],   3, 'Content was fine but the practical part felt rushed.', 5],
+      [trainee2, service[0], 4, 'Good overview of the service standards.', 9],
+      [trainee2, service[1], 2, 'Too theoretical — I wanted more real disruption cases.', 8],
+      [trainee2, service[2], 5, null, 7],
     ];
     for (const row of fb) {
       await client.query(
-        `INSERT INTO feedback (trainee_id, course_id, rating, comment) VALUES ($1, $2, $3, $4)`, row);
+        `INSERT INTO feedback (trainee_id, course_id, rating, comment, submitted_at)
+         VALUES ($1, $2, $3, $4, NOW() - make_interval(days => $5))`, row);
+    }
+
+    // ---- Quiz attempts (Phase 12, migration 006) ------------------------
+    // Lina finished both Customer Service lessons: RJ Service Standards on
+    // the first try, Managing Flight Disruptions after one failed try.
+    // [trainee, course, score out of 5, questions answered wrongly, days ago]
+    const quizRows = [
+      [trainee2, service[0], 5, [],           12],
+      [trainee2, service[1], 3, ['q1', 'q4'], 11],
+      [trainee2, service[1], 4, ['q4'],       10],
+    ];
+    for (const [traineeId, courseId, score, wrong, days] of quizRows) {
+      await client.query(
+        `INSERT INTO quiz_attempts (trainee_id, course_id, score, total, passed, wrong_question_ids, submitted_at)
+         VALUES ($1, $2, $3, 5, $4, $5, NOW() - make_interval(days => $6))`,
+        [traineeId, courseId, score, score >= 4, wrong, days]);
     }
 
     // ---- KPIs (before/after for the Analytics & ROI dashboard) --------
@@ -221,16 +257,39 @@ async function main() {
         [depts[dept], name, before, after]);
     }
 
-    // ---- Notifications ------------------------------------------------
+    // ---- Notifications (Phase 9) ------------------------------------
+    // Same wording, links and event keys as services/notifications.js, so
+    // the reminder job does not send Yousef's overdue reminder a second time.
+    const { rows: dueRows } = await client.query(
+      "SELECT plan_name, to_char(end_date, 'YYYY-MM-DD') AS due FROM training_plans");
+    const due = Object.fromEntries(dueRows.map(r => [r.plan_name, r.due]));
+    const myPlan = notifications.links.myPlan;
+    const day = notifications.formatDay;
     const notes = [
-      [trainee,  'You have been assigned "Customer Service Excellence".', false],
-      [trainee,  '"In-Flight First Aid" is 60% complete — keep going.',   false],
-      [trainee2, 'Congratulations! You completed "Customer Service Excellence".', true],
-      [trainer,  'Lina Saleh submitted feedback on "Managing Flight Disruptions".', false],
+      // [user, message, isRead, hoursAgo, link, eventKey]
+      [trainee, 'Well done! You completed every course in "Aviation Security Refresher".', true, 24 * 30,
+        myPlan(planIds['Aviation Security Refresher']), `plan-completed:${planIds['Aviation Security Refresher']}`],
+      [trainee, `You have been assigned "Customer Service Excellence". It is due on ${day(due['Customer Service Excellence'])}.`,
+        true, 24 * 20, myPlan(planIds['Customer Service Excellence']), null],
+      [trainee, `You have been assigned "Ground Handling Fundamentals". It is due on ${day(due['Ground Handling Fundamentals'])}.`,
+        false, 24 * 2, myPlan(planIds['Ground Handling Fundamentals']), null],
+      [trainee2, 'Well done! You completed every course in "Customer Service Excellence".', true, 24 * 3,
+        myPlan(planIds['Customer Service Excellence']), `plan-completed:${planIds['Customer Service Excellence']}`],
+      [trainer, 'Lina Saleh completed "Customer Service Excellence".', false, 24 * 3,
+        notifications.links.plan(planIds['Customer Service Excellence']),
+        `trainee-completed:${planIds['Customer Service Excellence']}:${trainee2}`],
+      [trainer, 'Lina Saleh rated "Managing Flight Disruptions" 2 out of 5 stars.', false, 26,
+        notifications.links.plan(planIds['Customer Service Excellence']),
+        `low-rating:${courseIds['Customer Service Excellence'][1]}:${trainee2}:2`],
+      [trainee3, `"Aviation Security Refresher" is overdue. It was due on ${day(due['Aviation Security Refresher'])}.`,
+        false, 24 * 20, myPlan(planIds['Aviation Security Refresher']),
+        `plan-overdue:${planIds['Aviation Security Refresher']}:${due['Aviation Security Refresher']}`],
     ];
-    for (const row of notes) {
+    for (const [userId, message, isRead, hours, link, eventKey] of notes) {
       await client.query(
-        `INSERT INTO notifications (user_id, message, is_read) VALUES ($1, $2, $3)`, row);
+        `INSERT INTO notifications (user_id, message, is_read, created_at, link, event_key)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [userId, message, isRead, new Date(Date.now() - hours * 3600000), link, eventKey]);
     }
 
     // ---- Audit log (FR2) ----------------------------------------------

@@ -17,9 +17,16 @@ export default function Composer({ value, onChange, onSend, sending }) {
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [value]);
 
-  // Back in the box after sending, ready for the next question.
+  // In the box when the chat opens, and back in it after sending, ready for
+  // the next question. If the user moved on to another field while waiting
+  // (possible with the small chat window), the focus stays where they are.
+  const opened = useRef(false);
   useEffect(() => {
-    if (!sending) ref.current?.focus({ preventScroll: true });
+    if (sending) return;
+    const focused = document.activeElement;
+    const free = !focused || focused === document.body || ref.current?.form.contains(focused);
+    if (!opened.current || free) ref.current?.focus({ preventScroll: true });
+    opened.current = true;
   }, [sending]);
 
   const submit = () => {

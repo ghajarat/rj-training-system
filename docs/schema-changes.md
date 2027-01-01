@@ -140,3 +140,100 @@ Considered and rejected: a `feedback.topic` column for the design's
 "Sentiment by Topic". Sentiment is shown per training plan instead, which
 needs no change and answers the same question for a trainer (which training
 is landing badly).
+
+## Phase 8 — Reports (FR17) and System Health (no migration)
+
+Phase 8 needs **no schema change**. Reports are built on each request from
+the same tables and SQL as the dashboards (`services/progress.js`,
+`services/analytics.js`), so nothing is stored. Each export is written to the
+existing `audit_logs` table with a new action, `REPORT_EXPORTED`; actions are
+checked in code (`services/audit.js`), not by a CHECK constraint, so no
+migration was needed. System Health only reads (`pg_extension`,
+`schema_migrations`, `documents`, `feedback`, `users`, `audit_logs`).
+
+Considered and rejected: a `reports` table keeping generated files. A report
+is cheap to rebuild and always up to date when rebuilt; a stored copy would
+hold personal data that goes stale, and the audit log already records who
+exported what and when.
+
+## Phase 9 — In-app notifications (migration 005)
+
+GP1 Table 29 (`notifications`) has `notif_id`, `user_id`, `message` and
+`is_read`. Migration `005_notifications.sql` adds three columns. Nothing is
+removed or renamed, and no new table is added.
+
+| Change | Why |
+|---|---|
+| `notifications.created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()` (+ index `(user_id, created_at DESC)`) | The bell and the Notifications page list a user's notifications newest first and show "2 hours ago". GP1 stores no time, so there is no order to show them in. Rows from before the migration get the migration time. |
+| `notifications.link TEXT NULL`, `CHECK` it starts with one `/` and is at most 300 characters | Clicking a notification opens the page it is about (a plan, My Materials filtered to a plan, the SOP Library). The link is stored, not rebuilt from the message, so wording can change freely. Only paths inside the app are allowed (also checked in `services/notifications.js`), so a notification can never send someone to an outside site. |
+| `notifications.event_key VARCHAR(120) NULL`, `UNIQUE (user_id, event_key)` | Due-date reminders come from a job that runs every 10 minutes; "You completed this plan" can be triggered again if a trainee moves a course back and forward. The key names the event (`plan-due-soon:<planId>:<dueDate>`, `plan-completed:<planId>`, ...) and `INSERT ... ON CONFLICT DO NOTHING` makes a repeat insert nothing. NULL for notifications that may legitimately repeat (a new course added); PostgreSQL treats NULLs as distinct, so those never collide. |
+
+What creates a notification (all in the same transaction as the change that
+causes it, so there is never a notification for a change that failed):
+
+| Recipient | Event |
+|---|---|
+| Trainee | Assigned a plan (FR8); a course added to one of their plans (FR7); a plan due within 7 days or overdue (job, once per plan and due date); finished every course of a plan (FR5, once) |
+| Plan creator (Trainer/Admin) | A trainee finished their plan (once per trainee); a trainee rated a course 1 or 2 stars (FR6, star rating only, never the comment) |
+| Admin who started the indexing | An SOP is ready, or failed with the reason (FR13) |
+
+Deactivated users get no notifications. Notifications are read and marked
+read only by their owner (`/api/notifications`); there is no API to create
+one.
+
+Considered and rejected: a `type` column with message templates in the
+frontend. Storing the finished sentence is what GP1 already does
+(`message TEXT`), keeps old notifications readable if templates change, and
+needs one column less. Also rejected: real-time push (WebSockets). The bell
+polls once a minute, which is enough for training reminders and needs no
+extra server infrastructure.
+
+## Phase 12 — GP1 alignment (migration 006)
+
+Phase 12 closes the gaps between the app and what GP1 describes. Three of
+them need data that none of the GP1 tables can hold. Migration
+`006_gp1_alignment.sql` adds one table and two columns. Nothing is removed or
+renamed. The group approved these changes before they were built.
+
+| Change | Why (GP1 source) |
+|---|---|
+| New table `quiz_attempts` (`attempt_id`, `trainee_id`, `course_id`, `score`, `total`, `passed`, `wrong_question_ids TEXT[]`, `submitted_at`; `CHECK score <= total`; indexes on `(trainee_id, course_id, submitted_at DESC)` and `(course_id, submitted_at)`) | GP1 builds a lot on assessments: Fig. 10 "Complete Assessments", Fig. 23 "Assessment Submitted → Fail → Retry", Fig. 32 "average quiz score", FR16 "knowledge gaps from performance data", Table 31 "Pass Rate". Phase 11 kept only a pass, as 100 % progress, so none of these could be measured. One row per submitted quiz. Only the ids of the wrongly answered questions are kept, not the chosen options, because that is all the knowledge-gap analysis needs. Deleting a user or course deletes their attempts (cascade, like `progress`). |
+| `feedback.submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()` (+ index) | GP1's class diagram has `Feedback.submittedDate`, but Table 23 has no date, so the Feedback & Sentiment report (Table 31) could not be limited to a period. Saving feedback again updates it. Existing rows were backfilled from the trainee's last activity on that course, the closest known time. |
+| `training_plans.status VARCHAR(20) NOT NULL DEFAULT 'published'`, `CHECK (status IN ('draft', 'published'))` | GP1 Fig. 23: "Training Plan Draft" → "Training Plan Published" → "Plan Assigned". The API creates every new plan as `draft`. A draft can be edited, and courses can be added to it, but it cannot be assigned (409 `PLAN_NOT_PUBLISHED`), so trainees never see it. `POST /api/plans/:id/publish` publishes it, needs at least one course and cannot be undone. The column default is `published` so that the plans already in use stay assignable. |
+
+What uses the new data:
+
+- **Quiz attempts.** Avg. Quiz Score and pass rate (Trainer Overview). Knowledge
+  gaps: a course is also flagged when at least 3 attempts in 90 days fail 30 %
+  or more of the time, and the most-missed question is shown. Suggestions: a
+  failed quiz suggests that course again. Reminders: a quiz ready but not taken
+  for 2 days, and a failed quiz not retried for 2 days, once each. "Your
+  attempts" in the lesson. Recent Activity. The quiz columns of the Trainee
+  Progress and Plan & Course Completion reports.
+- **`feedback.submitted_at`.** The from/to filter of the Feedback & Sentiment
+  report, and Recent Activity.
+- **`training_plans.status`.** The Draft/Published badge and filter (Training
+  Plans), the Publish button, the refusal to assign a draft, and the
+  `PLAN_PUBLISHED` audit action.
+
+What is deliberately *not* a schema change:
+
+- **Certificates.** The PDF is built when it is downloaded, from the completed
+  assignment (`plan_assignments`). The certificate number is derived from the
+  assignment id and the completion date, so it is the same every time. Nothing
+  is stored.
+- **Recent Activity.** A read-only union of `progress`, `quiz_attempts`,
+  `feedback` and `plan_assignments`.
+- **Search.** Plain `ILIKE` queries over existing tables. The roles rules decide
+  what each user may find.
+- **Password change and 30-minute inactivity logout (NFR08).** Reuse
+  `users.password_hash`. The timeout runs in the browser, so there is no
+  session table.
+- **API response times and active users** (System Health, User Management
+  cards). These are kept in memory since the server started, not stored.
+- **New audit actions** `PASSWORD_CHANGED` and `PLAN_PUBLISHED`. Like the
+  earlier ones, they are checked in code (`services/audit.js`).
+
+### Table count after 006
+
+14 GP1 tables + `audit_logs` + `quiz_attempts` + `schema_migrations` = 17 tables.

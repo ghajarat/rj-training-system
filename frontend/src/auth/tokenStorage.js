@@ -21,6 +21,15 @@ export function setToken(token, remember) {
   }
 }
 
+// Settings page: was "Remember this device" ticked for this session?
+export function isRemembered() {
+  try {
+    return Boolean(localStorage.getItem(KEY));
+  } catch {
+    return false;
+  }
+}
+
 export function clearToken() {
   try {
     localStorage.removeItem(KEY);

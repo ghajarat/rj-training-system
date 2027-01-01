@@ -22,6 +22,13 @@ export const ACTION_INFO = {
   SOP_UPDATED:       { label: 'Updated SOP',        tone: 'primary' },
   SOP_REINDEXED:     { label: 'Re-indexed SOP',     tone: 'primary' },
   SOP_DELETED:       { label: 'Deleted SOP',        tone: 'danger' },
+  // Phase 8 — reports (FR17)
+  REPORT_EXPORTED:   { label: 'Exported report',    tone: 'neutral' },
+  // Phase 10 — Assistant log (FR20)
+  ASSISTANT_LOG_VIEWED: { label: 'Viewed assistant log', tone: 'neutral' },
+  // Phase 12 — Settings, draft/published plans
+  PASSWORD_CHANGED:  { label: 'Changed password',   tone: 'success' },
+  PLAN_PUBLISHED:    { label: 'Published plan',     tone: 'success' },
 };
 
 const FIELD_LABELS = {
@@ -66,6 +73,8 @@ export function describeDetails(action, details = {}) {
     case 'PLAN_DELETED':
     case 'PLAN_UNASSIGNED':
       return details.planName || '';
+    case 'PLAN_PUBLISHED':
+      return `${details.planName}${details.courseCount ? ` · ${details.courseCount} courses` : ''}`;
     case 'PLAN_ASSIGNED':
       return `${details.planName}${details.department ? ` · via ${details.department}` : ''}`;
     case 'SOP_UPLOADED':
@@ -79,6 +88,12 @@ export function describeDetails(action, details = {}) {
       return details.title || '';
     case 'SOP_DELETED':
       return `${details.title}${details.chunkCount ? ` · ${details.chunkCount} passages` : ''}`;
+    case 'REPORT_EXPORTED':
+      return [
+        details.title,
+        details.format && details.format.toUpperCase(),
+        ...(details.filters || []).map(f => `${f.label}: ${f.value}`),
+      ].filter(Boolean).join(' · ');
     case 'USER_INVITED':
       return `As ${details.role}${details.department ? ` · ${details.department}` : ''}`;
     case 'LOGIN_FAILED':

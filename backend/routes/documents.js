@@ -120,7 +120,7 @@ router.post('/', adminOnly, uploadSop, async (req, res) => {
       return findDocument(rows[0].doc_id, client);
     });
 
-    ingest.enqueue(doc.doc_id);
+    ingest.enqueue(doc.doc_id, req.user.id);
     res.status(202).json({ document: toDocumentDto(doc) });
   } catch (err) {
     await discardUpload(req);
@@ -181,7 +181,7 @@ router.put('/:id', adminOnly, uploadSop, async (req, res) => {
 
   if (oldFileUrl) {
     await sopFiles.removeStored(oldFileUrl);
-    ingest.enqueue(doc.doc_id);
+    ingest.enqueue(doc.doc_id, req.user.id);
   }
   res.status(req.file ? 202 : 200).json({ document: toDocumentDto(doc) });
 });
@@ -203,7 +203,7 @@ router.post('/:id/reindex', adminOnly, async (req, res) => {
     });
     return findDocument(id, client);
   });
-  ingest.enqueue(id);
+  ingest.enqueue(id, req.user.id);
   res.status(202).json({ document: toDocumentDto(doc) });
 });
 

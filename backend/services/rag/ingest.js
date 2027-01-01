@@ -1,6 +1,7 @@
 // FR13 indexing: SOP file → text → chunks → embeddings → database.
 //
-//   enqueue(docId)   index a document whose status is 'processing'
+//   enqueue(docId, requestedBy?)  index a document whose status is 'processing';
+//                                 requestedBy (a user id) is told when it ends
 //   resumePending()  on server start, re-queue documents a restart interrupted
 //   whenIdle()       resolves when the queue is empty (tests, scripts)
 //
@@ -22,6 +23,7 @@ const sopFiles = require('../sopFiles');
 const { extractText, ExtractionError } = require('./extract');
 const { chunkDocument } = require('./chunker');
 const { embed, toVectorLiteral, EMBEDDING_MODEL } = require('../ai/embeddings');
+const notifications = require('../notifications');
 
 const CHARS_PER_TOKEN = 4;
 const MIN_TEXT_CHARS = 50;
@@ -29,8 +31,8 @@ const INSERT_BATCH = 100;
 
 let tail = Promise.resolve();
 
-function enqueue(docId) {
-  tail = tail.then(() => indexDocument(docId)).catch((err) => {
+function enqueue(docId, requestedBy = null) {
+  tail = tail.then(() => indexDocument(docId, requestedBy)).catch((err) => {
     console.error(`Indexing ${docId} crashed: ${err.message}`);
   });
   return tail;
@@ -76,13 +78,17 @@ async function insertChunks(client, docId, chunks, vectors) {
   }
 }
 
-async function indexDocument(docId) {
+// Phase 9: the admin who started the indexing (or, after a restart, the
+// uploader) gets a notification when it is ready or has failed. It is
+// written in the same transaction as the status change.
+async function indexDocument(docId, requestedBy = null) {
   const { rows } = await db.query(
-    "SELECT doc_id, doc_name, file_url FROM documents WHERE doc_id = $1 AND status = 'processing'",
+    "SELECT doc_id, doc_name, file_url, uploaded_by FROM documents WHERE doc_id = $1 AND status = 'processing'",
     [docId],
   );
   const doc = rows[0];
   if (!doc) return; // deleted, or already handled
+  const notifyUserId = requestedBy || doc.uploaded_by;
 
   const started = Date.now();
   try {
@@ -115,6 +121,7 @@ async function indexDocument(docId) {
           WHERE doc_id = $1`,
         [docId, EMBEDDING_MODEL],
       );
+      await notifications.sopIndexed(client, { userId: notifyUserId, title: doc.doc_name, ok: true });
       return true;
     });
     if (stored) {
@@ -123,11 +130,22 @@ async function indexDocument(docId) {
   } catch (err) {
     // Logged without the document text.
     console.error(`[sop] indexing ${docId} failed: ${err.message}`);
-    await db.query(
-      `UPDATE documents SET status = 'failed', error_message = $2
-        WHERE doc_id = $1 AND file_url = $3`,
-      [docId, userMessageFor(err).slice(0, 500), doc.file_url],
-    );
+    const reason = userMessageFor(err).slice(0, 500);
+    try {
+      await db.transaction(async (client) => {
+        const { rowCount } = await client.query(
+          `UPDATE documents SET status = 'failed', error_message = $2
+            WHERE doc_id = $1 AND file_url = $3`,
+          [docId, reason, doc.file_url],
+        );
+        // rowCount 0: the SOP was deleted or replaced meanwhile; say nothing.
+        if (rowCount > 0) {
+          await notifications.sopIndexed(client, { userId: notifyUserId, title: doc.doc_name, ok: false, reason });
+        }
+      });
+    } catch (saveErr) {
+      console.error(`[sop] could not record the failure of ${docId}: ${saveErr.message}`);
+    }
   }
 }
 

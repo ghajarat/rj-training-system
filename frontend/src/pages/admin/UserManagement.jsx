@@ -4,10 +4,12 @@
 //   FR19  edit, deactivate and reactivate accounts (soft — never deleted)
 //   FR2   every action here is written to the audit log by the backend
 //
-// The design's system-status cards and SOP Library panel are left out on
-// purpose: they need data from Phase 5+ and would otherwise show fake numbers.
+// Phase 12: the design's three status cards are StatusCards.jsx (real numbers
+// from System Health). The design's SOP Library panel stays on its own page
+// (/admin/sop-library). ?search=<email> (from the top-bar search) fills the
+// search box.
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { deactivateUser, issueSetupLink, reactivateUser } from '../../api/admin';
 import { useAuth } from '../../auth/useAuth';
@@ -25,6 +27,7 @@ import PageHeader from '../PageHeader';
 import EditUserModal from './EditUserModal';
 import InviteUserModal from './InviteUserModal';
 import SetupLinkModal from './SetupLinkModal';
+import StatusCards from './StatusCards';
 import { RoleBadge, StatusBadge } from './UserBadges';
 import { ROLE_OPTIONS, STATUS_OPTIONS } from './userOptions';
 import './admin.css';
@@ -36,10 +39,22 @@ export default function UserManagement() {
   const { user: me } = useAuth();
   const navigate = useNavigate();
 
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  const paramSearch = searchParams.get('search') || '';
+  const [search, setSearch] = useState(paramSearch);
   const [filters, setFilters] = useState(NO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [page, setPage] = useState(1);
+  // A top-bar search while this page is open changes only the URL: follow it.
+  const [seenParamSearch, setSeenParamSearch] = useState(paramSearch);
+  if (paramSearch !== seenParamSearch) {
+    setSeenParamSearch(paramSearch);
+    if (paramSearch) {
+      setSearch(paramSearch);
+      setFilters(NO_FILTERS);
+      setPage(1);
+    }
+  }
   // null | { type: 'invite' | 'edit' | 'link' | 'deactivate', ... }
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -166,6 +181,8 @@ export default function UserManagement() {
         </div>
       )}
       {actionError && !dialog && <p className="inline-error page-alert" role="alert">{actionError}</p>}
+
+      <StatusCards />
 
       <section className="card panel">
         <div className="toolbar">

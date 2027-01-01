@@ -23,6 +23,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 const { uploadMaterial, discardUpload } = require('../middleware/uploadMaterial');
 const audit = require('../services/audit');
 const materialFiles = require('../services/materialFiles');
+const notifications = require('../services/notifications');
 const { COURSE_SELECT, toCourseDto, findCourseById } = require('../services/courses');
 const { lockPlan } = require('../services/plans');
 const { syncAssignmentStatus } = require('../services/progress');
@@ -30,7 +31,7 @@ const {
   isUuid, requireUuid, parsePagination, paginationDto, likePattern, readText, readHttpUrl,
 } = require('../utils/validate');
 
-const MATERIAL_TYPES = ['pdf', 'docx', 'pptx', 'mp4', 'link', 'none'];
+const MATERIAL_TYPES = ['pdf', 'docx', 'pptx', 'mp4', 'link', 'lesson', 'none'];
 
 const router = express.Router();
 
@@ -71,7 +72,7 @@ const materialType = url => materialFiles.describe(url)?.type || 'none';
 // ---------------------------------------------------------------------
 
 // GET /api/courses?planId=&type=&search=&page=&pageSize=
-//   type: pdf | docx | pptx | mp4 | link | none
+//   type: pdf | docx | pptx | mp4 | link | lesson | none
 //   → { courses, pagination, total }
 router.get('/', async (req, res) => {
   const q = req.query;
@@ -88,6 +89,7 @@ router.get('/', async (req, res) => {
     }
     if (q.type === 'none') where.push('c.material_url IS NULL');
     else if (q.type === 'link') where.push(`c.material_url ~* '^https?://'`);
+    else if (q.type === 'lesson') where.push(`c.material_url LIKE 'lesson:%'`);   // Phase 11
     else where.push(`c.material_url LIKE ${param(`upload:%.${q.type}`)}`);
   }
   if (q.search !== undefined && String(q.search).trim()) {
@@ -143,6 +145,8 @@ router.post('/', uploadMaterial, async (req, res) => {
       const courseId = rows[0].course_id;
       // FR5: trainees who had finished this plan now have one more course to do.
       await syncAssignmentStatus(client, plan.plan_id);
+      // Phase 9: tell the plan's trainees about the new course.
+      await notifications.courseAdded(client, { plan, courseName: name });
 
       await audit.record(client, {
         actorId: req.user.id,

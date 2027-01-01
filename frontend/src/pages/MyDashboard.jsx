@@ -4,9 +4,10 @@
 //     completed, training hours (length of finished courses), next due date.
 //     The design's Certifications and AI-query cards have no data source.
 //   - "Up Next" (live sessions, not in the schema) becomes Upcoming due dates.
-//   - Schedule, Achievements and Recent Activity are left out (Phase 4a
-//     decision / not in any requirement).
+//   - Schedule and Achievements are left out (Phase 4a decision / not in any
+//     requirement).
 //   - "Suggested by your AI Assistant" is AiSuggestions.jsx (Phase 6).
+//   - Recent Activity is RecentActivity.jsx (Phase 12, GET /api/me/activity).
 // All numbers come from GET /api/me/plans (services/progress.js), the same
 // definitions trainers see on My Trainees.
 import { Link } from 'react-router-dom';
@@ -18,6 +19,7 @@ import ProgressBar from '../components/ProgressBar';
 import { dueLabel, formatDay, formatMinutes, plural } from '../utils/format';
 import AiSuggestions from './AiSuggestions';
 import PageHeader from './PageHeader';
+import RecentActivity from './RecentActivity';
 import { planStatusFor, toneForStatus } from './training/trainingOptions';
 import useMyTraining, { nextCourse } from './training/useMyTraining';
 import './dashboard.css';
@@ -144,23 +146,27 @@ export default function MyDashboard() {
           </div>
         </section>
 
-        <section className="card panel dashboard-grid__side" aria-labelledby="due-title">
-          <h2 id="due-title" className="panel__title">Upcoming due dates</h2>
-          <div className="panel__body">
-            {!data && !training.error && <p className="loading-text">Loading…</p>}
-            {data && dueSoon.length === 0 && (
-              <div className="empty-state">
-                <strong>Nothing due</strong>
-                <span>{plans.length ? 'Every plan is complete.' : 'No plans assigned.'}</span>
-              </div>
-            )}
-            {dueSoon.length > 0 && (
-              <ul className="due-list">
-                {dueSoon.map((plan) => <DueItem key={plan.planId} plan={plan} />)}
-              </ul>
-            )}
-          </div>
-        </section>
+        <div className="dashboard-grid__side">
+          <section className="card panel" aria-labelledby="due-title">
+            <h2 id="due-title" className="panel__title">Upcoming due dates</h2>
+            <div className="panel__body">
+              {!data && !training.error && <p className="loading-text">Loading…</p>}
+              {data && dueSoon.length === 0 && (
+                <div className="empty-state">
+                  <strong>Nothing due</strong>
+                  <span>{plans.length ? 'Every plan is complete.' : 'No plans assigned.'}</span>
+                </div>
+              )}
+              {dueSoon.length > 0 && (
+                <ul className="due-list">
+                  {dueSoon.map((plan) => <DueItem key={plan.planId} plan={plan} />)}
+                </ul>
+              )}
+            </div>
+          </section>
+
+          <RecentActivity />
+        </div>
       </div>
 
       <AiSuggestions />

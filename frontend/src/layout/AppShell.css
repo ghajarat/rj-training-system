@@ -239,6 +239,112 @@
   outline: none;
 }
 
+.topbar__search:focus-within {
+  box-shadow: var(--focus-ring);
+}
+
+/* Phase 12: top-bar search results (TopSearch.jsx), styled like the bell. */
+.topsearch {
+  position: relative;
+  width: min(340px, 100%);
+  min-width: 0;
+}
+
+.topsearch .topbar__search {
+  width: 100%;
+}
+
+.topsearch__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: max(100%, 380px);
+  max-height: min(480px, calc(100vh - 90px));
+  overflow-y: auto;
+  padding: 6px 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 8px 24px var(--color-overlay);
+}
+
+.topsearch__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topsearch__group {
+  margin: 8px 0 2px;
+  padding: 0 14px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.topsearch__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.topsearch__item.is-active {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.topsearch__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topsearch__label,
+.topsearch__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topsearch__label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.topsearch__sub {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.topsearch__note {
+  margin: 0;
+  padding: 10px 14px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* Automatic sign-out warning (NFR08) */
+.idle-warning {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.idle-warning strong {
+  font-variant-numeric: tabular-nums;
+}
+
 .topbar__actions {
   display: flex;
   align-items: center;
@@ -271,6 +377,12 @@
   padding: 4px 12px 4px 4px;
   border: 1px solid var(--color-border);
   border-radius: 999px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.topbar__user:hover {
+  border-color: var(--color-border-strong);
 }
 
 .topbar__user-text {
@@ -330,9 +442,21 @@
     display: grid;
   }
 
-  .topbar__search,
   .topbar__user-text {
     display: none;
+  }
+
+  .topsearch {
+    flex: 1;
+    width: auto;
+  }
+
+  .topsearch__panel {
+    position: fixed;
+    top: calc(var(--topbar-height) + 4px);
+    right: 8px;
+    left: 8px;
+    width: auto;
   }
 
   .topbar__user {
@@ -342,6 +466,13 @@
 
   .shell__content {
     padding: 20px 16px 32px;
+  }
+}
+
+/* Phones: the breadcrumb gives way to the search box. */
+@media (max-width: 560px) {
+  .topbar__crumb {
+    display: none;
   }
 }
 
