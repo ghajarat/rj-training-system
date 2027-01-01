@@ -1,122 +1,105 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+// All routes live here.
+//
+//   /signin, /forgot-password,
+//   /set-password                        public (invite / reset links, FR1)
+//   everything else                      inside <AppShell>, signed-in only
+//   per-page `roles`                     enforced by <ProtectedRoute roles={...}>
+//
+// Role homes: Trainee → /dashboard, Trainer → /trainer, Admin → /admin/users
+//
+// Phase 4b (Trainer + Admin): /materials, /plans, /plans/:id, /trainees
+// Phase 5: /assistant (every role), /admin/sop-library (Admin)
+// Phase 7: /trainer (Trainer Overview), /analytics (Trainer + Admin)
+// Phase 10: /admin/assistant-log (Admin, FR20)
+// Phase 12: /settings and /help (every role)
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './auth/AuthContext';
+import { useAuth } from './auth/useAuth';
+import ProtectedRoute, { RoleHomeRedirect } from './auth/ProtectedRoute';
+import { ROLES } from './auth/roles';
+import AppShell from './layout/AppShell';
+import SignIn from './pages/SignIn';
+import ForgotPassword from './pages/ForgotPassword';
+import MyDashboard from './pages/MyDashboard';
+import TrainerOverview from './pages/analytics/TrainerOverview';
+import AnalyticsRoi from './pages/analytics/AnalyticsRoi';
+import SetPassword from './pages/SetPassword';
+import UserManagement from './pages/admin/UserManagement';
+import AuditLog from './pages/admin/AuditLog';
+import Settings from './pages/settings/Settings';
+import Help from './pages/help/Help';
+import TrainingMaterials from './pages/training/TrainingMaterials';
+import TrainingPlans from './pages/training/TrainingPlans';
+import PlanDetail from './pages/training/PlanDetail';
+import MyMaterials from './pages/training/MyMaterials';
+import MyTrainees from './pages/training/MyTrainees';
+import AIAssistant from './pages/assistant/AIAssistant';
+import SopLibrary from './pages/admin/SopLibrary';
+import SystemHealth from './pages/admin/SystemHealth';
+import AssistantLog from './pages/admin/AssistantLog';
+import Reports from './pages/reports/Reports';
+import Notifications from './pages/notifications/Notifications';
 
-function App() {
-  const [count, setCount] = useState(0)
+const { TRAINEE, TRAINER, ADMIN } = ROLES;
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+// One URL, two screens: trainers and admins manage materials (FR7, Phase 4b);
+// trainees study them and track their progress (FR4–FR6, Phase 4c).
+function MaterialsPage() {
+  const { user } = useAuth();
+  return user.role === TRAINEE
+    ? <MyMaterials />
+    : <TrainingMaterials />;
 }
 
-export default App
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/signin" element={<SignIn />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/set-password" element={<SetPassword />} />
+
+          <Route element={<ProtectedRoute />}>
+            <Route element={<AppShell />}>
+              <Route element={<ProtectedRoute roles={[TRAINEE]} />}>
+                <Route path="/dashboard" element={<MyDashboard />} />
+              </Route>
+
+              <Route element={<ProtectedRoute roles={[TRAINER]} />}>
+                <Route path="/trainer" element={<TrainerOverview />} />
+              </Route>
+
+              <Route element={<ProtectedRoute roles={[ADMIN]} />}>
+                <Route path="/admin/users" element={<UserManagement />} />
+                <Route path="/admin/audit-log" element={<AuditLog />} />
+                <Route path="/admin/sop-library" element={<SopLibrary />} />
+                <Route path="/admin/system-health" element={<SystemHealth />} />
+                <Route path="/admin/assistant-log" element={<AssistantLog />} />
+              </Route>
+
+              <Route element={<ProtectedRoute roles={[TRAINEE, TRAINER, ADMIN]} />}>
+                <Route path="/materials" element={<MaterialsPage />} />
+                <Route path="/assistant" element={<AIAssistant />} />
+                <Route path="/notifications" element={<Notifications />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="/help" element={<Help />} />
+              </Route>
+
+              <Route element={<ProtectedRoute roles={[TRAINER, ADMIN]} />}>
+                <Route path="/plans" element={<TrainingPlans />} />
+                <Route path="/plans/:id" element={<PlanDetail />} />
+                <Route path="/trainees" element={<MyTrainees />} />
+                <Route path="/analytics" element={<AnalyticsRoi />} />
+                <Route path="/reports" element={<Reports />} />
+              </Route>
+            </Route>
+          </Route>
+
+          {/* "/" and any unknown URL → the signed-in user's home, or Sign-In */}
+          <Route path="*" element={<RoleHomeRedirect />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
